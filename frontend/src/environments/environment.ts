@@ -1,0 +1,11 @@
+export const environment = {
+  production: false,
+  apiUrl: 'http://localhost:8000',
+  entra: {
+    clientId: 'e1729772-ca92-4995-8dca-42ec2bf84217',
+    authority: 'https://kairosfinanza.ciamlogin.com/3f746aec-db6f-45e0-b0af-649b5823de88',
+    knownAuthority: 'kairosfinanza.ciamlogin.com',
+    redirectUri: 'http://localhost:4200',
+    apiScope: 'api://cb69a2b7-6fb7-40d7-a3a1-83ad97099517/access_as_user',
+  },
+};
