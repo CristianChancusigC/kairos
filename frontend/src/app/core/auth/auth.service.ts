@@ -1,9 +1,5 @@
 import { Injectable, computed, signal } from '@angular/core';
-import {
-  AccountInfo,
-  BrowserCacheLocation,
-  PublicClientApplication,
-} from '@azure/msal-browser';
+import { AccountInfo, BrowserCacheLocation, PublicClientApplication } from '@azure/msal-browser';
 import { environment } from '../../../environments/environment';
 
 @Injectable({ providedIn: 'root' })
@@ -26,8 +22,7 @@ export class AuthService {
   async init(): Promise<void> {
     await this.msal.initialize();
     const response = await this.msal.handleRedirectPromise();
-    const activeAccount =
-      response?.account ?? this.msal.getAllAccounts()[0] ?? null;
+    const activeAccount = response?.account ?? this.msal.getAllAccounts()[0] ?? null;
 
     if (activeAccount) {
       this.msal.setActiveAccount(activeAccount);
@@ -38,12 +33,15 @@ export class AuthService {
   async login(): Promise<void> {
     await this.msal.loginRedirect({
       scopes: ['openid', 'profile', 'email', environment.entra.apiScope],
+      prompt: 'login', // Fuerza la pantalla completa (correo + Google)
     });
   }
 
   async logout(): Promise<void> {
+    const activeAccount = this.account();
     this.account.set(null);
     await this.msal.logoutRedirect({
+      account: activeAccount ?? undefined, // Cierra directo sin preguntar qué cuenta
       postLogoutRedirectUri: environment.entra.redirectUri,
     });
   }
