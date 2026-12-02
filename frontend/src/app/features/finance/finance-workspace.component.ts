@@ -11,91 +11,162 @@ import type {
   Transaction,
 } from '../../core/models/financial.models';
 import { FinancialApiService } from '../../core/services/financial-api.service';
+import { PdfImportComponent } from './pdf-import.component';
 
 @Component({
   selector: 'app-finance-workspace',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, PdfImportComponent],
   template: `
     <div style="max-width: 960px; margin: 24px auto; font-family: system-ui, sans-serif;">
       <h2>Kairos — Núcleo Financiero</h2>
 
       @if (errorMsg()) {
-        <div style="background:#fee2e2; color:#991b1b; padding:10px; border-radius:6px; margin-bottom:16px;">
+        <div
+          style="background:#fee2e2; color:#991b1b; padding:10px; border-radius:6px; margin-bottom:16px;"
+        >
           {{ errorMsg() }}
         </div>
       }
 
+      <app-pdf-import />
+
       <!-- 1. BANCOS -->
-      <section style="border:1px solid #e5e7eb; padding:16px; border-radius:8px; margin-bottom:20px;">
+      <section
+        style="border:1px solid #e5e7eb; padding:16px; border-radius:8px; margin-bottom:20px;"
+      >
         <h3>1. Bancos ({{ banks().length }})</h3>
-        <form (ngSubmit)="addBank()" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
-          <input [(ngModel)]="newBankName" name="bankName" placeholder="Ej: Banco Pichincha" required />
-          <input [(ngModel)]="newBankCountry" name="bankCountry" placeholder="EC" maxlength="2" style="width:50px;" />
+        <form
+          (ngSubmit)="addBank()"
+          style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;"
+        >
+          <input
+            [(ngModel)]="newBankName"
+            name="bankName"
+            placeholder="Ej: Banco Pichincha"
+            required
+          />
+          <input
+            [(ngModel)]="newBankCountry"
+            name="bankCountry"
+            placeholder="EC"
+            maxlength="2"
+            style="width:50px;"
+          />
           <button type="submit">Agregar Banco</button>
         </form>
         <ul>
           @for (bank of banks(); track bank.id) {
-            <li><strong>{{ bank.name }}</strong> ({{ bank.country_code }})</li>
+            <li>
+              <strong>{{ bank.name }}</strong> ({{ bank.country_code }})
+            </li>
           }
         </ul>
       </section>
 
       <!-- 2. CUENTAS -->
-      <section style="border:1px solid #e5e7eb; padding:16px; border-radius:8px; margin-bottom:20px;">
+      <section
+        style="border:1px solid #e5e7eb; padding:16px; border-radius:8px; margin-bottom:20px;"
+      >
         <h3>2. Cuentas ({{ accounts().length }})</h3>
-        <form (ngSubmit)="addAccount()" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+        <form
+          (ngSubmit)="addAccount()"
+          style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;"
+        >
           <select [(ngModel)]="newAccBankId" name="accBankId" required>
             <option value="">Selecciona banco...</option>
             @for (bank of banks(); track bank.id) {
               <option [value]="bank.id">{{ bank.name }}</option>
             }
           </select>
-          <input [(ngModel)]="newAccName" name="accName" placeholder="Ej: Ahorros Principal" required />
+          <input
+            [(ngModel)]="newAccName"
+            name="accName"
+            placeholder="Ej: Ahorros Principal"
+            required
+          />
           <select [(ngModel)]="newAccType" name="accType">
             <option value="savings">Ahorros</option>
             <option value="checking">Corriente</option>
             <option value="investment">Inversión</option>
             <option value="cash">Efectivo</option>
           </select>
-          <input [(ngModel)]="newAccMask" name="accMask" placeholder="****1234" required style="width:100px;" />
-          <input type="number" step="0.01" [(ngModel)]="newAccBalance" name="accBalance" placeholder="Saldo inicial" style="width:110px;" />
+          <input
+            [(ngModel)]="newAccMask"
+            name="accMask"
+            placeholder="****1234"
+            required
+            style="width:100px;"
+          />
+          <input
+            type="number"
+            step="0.01"
+            [(ngModel)]="newAccBalance"
+            name="accBalance"
+            placeholder="Saldo inicial"
+            style="width:110px;"
+          />
           <button type="submit">Agregar Cuenta</button>
         </form>
         <ul>
           @for (acc of accounts(); track acc.id) {
             <li>
-              <strong>{{ acc.name }}</strong> ({{ acc.masked_number }}) —
-              Saldo: <strong>\${{ acc.current_balance }}</strong>
+              <strong>{{ acc.name }}</strong> ({{ acc.masked_number }}) — Saldo:
+              <strong>\${{ acc.current_balance }}</strong>
             </li>
           }
         </ul>
       </section>
 
       <!-- 3. TARJETAS -->
-      <section style="border:1px solid #e5e7eb; padding:16px; border-radius:8px; margin-bottom:20px;">
+      <section
+        style="border:1px solid #e5e7eb; padding:16px; border-radius:8px; margin-bottom:20px;"
+      >
         <h3>3. Tarjetas ({{ cards().length }})</h3>
-        <form (ngSubmit)="addCard()" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+        <form
+          (ngSubmit)="addCard()"
+          style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;"
+        >
           <select [(ngModel)]="newCardBankId" name="cardBankId" required>
             <option value="">Selecciona banco...</option>
             @for (bank of banks(); track bank.id) {
               <option [value]="bank.id">{{ bank.name }}</option>
             }
           </select>
-          <input [(ngModel)]="newCardName" name="cardName" placeholder="Ej: Titanium Visa" required />
+          <input
+            [(ngModel)]="newCardName"
+            name="cardName"
+            placeholder="Ej: Titanium Visa"
+            required
+          />
           <select [(ngModel)]="newCardType" name="cardType">
             <option value="credit">Crédito</option>
             <option value="debit">Débito</option>
           </select>
-          <input [(ngModel)]="newCardMask" name="cardMask" placeholder="****5678" required style="width:100px;" />
-          <input type="number" step="0.01" [(ngModel)]="newCardLimit" name="cardLimit" placeholder="Cupo (opcional)" style="width:120px;" />
+          <input
+            [(ngModel)]="newCardMask"
+            name="cardMask"
+            placeholder="****5678"
+            required
+            style="width:100px;"
+          />
+          <input
+            type="number"
+            step="0.01"
+            [(ngModel)]="newCardLimit"
+            name="cardLimit"
+            placeholder="Cupo (opcional)"
+            style="width:120px;"
+          />
           <button type="submit">Agregar Tarjeta</button>
         </form>
         <ul>
           @for (card of cards(); track card.id) {
             <li>
               <strong>{{ card.name }}</strong> ({{ card.card_type }} · {{ card.masked_number }})
-              @if (card.credit_limit) { — Cupo: \${{ card.credit_limit }} }
+              @if (card.credit_limit) {
+                — Cupo: \${{ card.credit_limit }}
+              }
             </li>
           }
         </ul>
@@ -104,7 +175,10 @@ import { FinancialApiService } from '../../core/services/financial-api.service';
       <!-- 4. MOVIMIENTOS MANUALES -->
       <section style="border:1px solid #e5e7eb; padding:16px; border-radius:8px;">
         <h3>4. Movimientos ({{ transactions().length }})</h3>
-        <form (ngSubmit)="addTransaction()" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px;">
+        <form
+          (ngSubmit)="addTransaction()"
+          style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px;"
+        >
           <select [(ngModel)]="newTxAccountId" name="txAccountId" required>
             <option value="">Selecciona cuenta...</option>
             @for (acc of accounts(); track acc.id) {
@@ -117,7 +191,15 @@ import { FinancialApiService } from '../../core/services/financial-api.service';
           </select>
           <input type="date" [(ngModel)]="newTxDate" name="txDate" required />
           <input [(ngModel)]="newTxDesc" name="txDesc" placeholder="Descripción" required />
-          <input type="number" step="0.01" [(ngModel)]="newTxAmount" name="txAmount" placeholder="Monto" required style="width:100px;" />
+          <input
+            type="number"
+            step="0.01"
+            [(ngModel)]="newTxAmount"
+            name="txAmount"
+            placeholder="Monto"
+            required
+            style="width:100px;"
+          />
           <button type="submit">Registrar</button>
         </form>
 
@@ -137,7 +219,9 @@ import { FinancialApiService } from '../../core/services/financial-api.service';
                 <td>{{ tx.transaction_date }}</td>
                 <td>{{ tx.description }}</td>
                 <td>{{ tx.transaction_type }}</td>
-                <td><strong>\${{ tx.amount }}</strong></td>
+                <td>
+                  <strong>\${{ tx.amount }}</strong>
+                </td>
                 <td><button (click)="removeTransaction(tx.id)">Eliminar</button></td>
               </tr>
             }
