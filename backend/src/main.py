@@ -6,8 +6,10 @@ from src.adapters.inbound.http.routers.accounts import router as accounts_router
 from src.adapters.inbound.http.routers.banks import router as banks_router
 from src.adapters.inbound.http.routers.cards import router as cards_router
 from src.adapters.inbound.http.routers.categories import router as categories_router
+from src.adapters.inbound.http.routers.statements import router as statements_router
 from src.adapters.inbound.http.routers.transactions import router as transactions_router
 from src.adapters.inbound.http.routers.users import router as users_router
+
 from src.config import settings
 
 app = FastAPI(title=settings.app_name)
@@ -27,3 +29,4 @@ app.include_router(accounts_router, prefix=settings.api_v1_prefix)
 app.include_router(cards_router, prefix=settings.api_v1_prefix)
 app.include_router(categories_router, prefix=settings.api_v1_prefix)
 app.include_router(transactions_router, prefix=settings.api_v1_prefix)
+app.include_router(statements_router, prefix=settings.api_v1_prefix)

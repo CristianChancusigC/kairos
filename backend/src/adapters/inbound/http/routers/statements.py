@@ -1,0 +1,159 @@
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from src.adapters.inbound.http.auth import get_current_user
+from src.adapters.inbound.http.routers.transactions import _build_fingerprint
+from src.adapters.inbound.http.schemas.statements import (
+    StatementImportCreate,
+    StatementImportResponse,
+)
+from src.adapters.outbound.persistence.db import get_db
+from src.adapters.outbound.persistence.models.identity import (
+    FinancialAccountModel,
+    PaymentCardModel,
+    UserModel,
+)
+from src.adapters.outbound.persistence.models.transactions import (
+    StatementImportModel,
+    TransactionModel,
+)
+
+router = APIRouter(prefix="/statements", tags=["Statements"])
+
+
+@router.post(
+    "/import",
+    response_model=StatementImportResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def import_statement(
+    payload: StatementImportCreate,
+    current_user: Annotated[UserModel, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> StatementImportResponse:
+    # 1. Evitar re-importar exactamente el mismo PDF
+    existing_import = db.scalar(
+        select(StatementImportModel).where(
+            StatementImportModel.user_id == current_user.id,
+            StatementImportModel.file_hash == payload.file_hash,
+        )
+    )
+    if existing_import:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Este estado de cuenta (file_hash) ya fue importado previamente",
+        )
+
+    # 2. Validar pertenencia de cuenta o tarjeta
+    account: FinancialAccountModel | None = None
+    if payload.account_id:
+        account = db.scalar(
+            select(FinancialAccountModel).where(
+                FinancialAccountModel.id == payload.account_id,
+                FinancialAccountModel.user_id == current_user.id,
+            )
+        )
+        if not account:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Cuenta no encontrada"
+            )
+
+    if payload.card_id:
+        card = db.scalar(
+            select(PaymentCardModel).where(
+                PaymentCardModel.id == payload.card_id,
+                PaymentCardModel.user_id == current_user.id,
+            )
+        )
+        if not card:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Tarjeta no encontrada"
+            )
+
+    target_id = payload.account_id or payload.card_id
+    assert target_id is not None
+
+    # 3. Registrar cabecera de importación
+    statement = StatementImportModel(
+        user_id=current_user.id,
+        account_id=payload.account_id,
+        card_id=payload.card_id,
+        file_hash=payload.file_hash,
+        statement_period=payload.statement_period,
+        records_imported=0,
+        status="processing",
+    )
+    db.add(statement)
+    db.flush()
+
+    # 4. Pre-cargar huellas existentes del usuario para evitar duplicados individuales
+    existing_hashes = set(
+        db.scalars(
+            select(TransactionModel.fingerprint_hash).where(
+                TransactionModel.user_id == current_user.id
+            )
+        ).all()
+    )
+
+    imported_count = 0
+    skipped_count = 0
+
+    for item in payload.transactions:
+        fp = _build_fingerprint(
+            user_id=current_user.id,
+            target_id=target_id,
+            tx_date=item.transaction_date,
+            amount=item.amount,
+            tx_type=item.transaction_type,
+            description=item.description,
+            reference_number=item.reference_number,
+        )
+        if fp in existing_hashes:
+            skipped_count += 1
+            continue
+
+        existing_hashes.add(fp)
+        tx = TransactionModel(
+            user_id=current_user.id,
+            account_id=payload.account_id,
+            card_id=payload.card_id,
+            import_id=statement.id,
+            transaction_date=item.transaction_date,
+            reference_number=item.reference_number,
+            description=item.description.strip(),
+            amount=item.amount,
+            currency="USD",
+            transaction_type=item.transaction_type,
+            source="pdf_import",
+            installment_current=item.installment_current,
+            installment_total=item.installment_total,
+            fingerprint_hash=fp,
+        )
+        db.add(tx)
+
+        if account:
+            if item.transaction_type == "income":
+                account.current_balance += item.amount
+            else:
+                account.current_balance -= item.amount
+
+        imported_count += 1
+
+    statement.records_imported = imported_count
+    statement.status = "completed"
+    db.commit()
+    db.refresh(statement)
+
+    return StatementImportResponse(
+        id=statement.id,
+        file_hash=statement.file_hash,
+        statement_period=statement.statement_period,
+        records_imported=imported_count,
+        records_skipped=skipped_count,
+        status=statement.status,
+        imported_at=statement.imported_at,
+    )
