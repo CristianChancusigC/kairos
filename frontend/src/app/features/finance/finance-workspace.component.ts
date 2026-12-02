@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
 import type {
@@ -29,7 +29,7 @@ import { PdfImportComponent } from './pdf-import.component';
         </div>
       }
 
-      <app-pdf-import />
+      <app-pdf-import [accounts]="accounts()" [cards]="cards()" (imported)="loadAll()" />
 
       <!-- 1. BANCOS -->
       <section
@@ -174,7 +174,31 @@ import { PdfImportComponent } from './pdf-import.component';
 
       <!-- 4. MOVIMIENTOS MANUALES -->
       <section style="border:1px solid #e5e7eb; padding:16px; border-radius:8px;">
-        <h3>4. Movimientos ({{ transactions().length }})</h3>
+        <div
+          style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;"
+        >
+          <h3 style="margin:0;">4. Movimientos ({{ filteredTransactions().length }})</h3>
+          <label style="font-size:14px;">
+            Filtrar por:
+            <select [ngModel]="txFilter()" (ngModelChange)="txFilter.set($event)" name="txFilter">
+              <option value="all">Todos</option>
+              <optgroup label="Cuentas">
+                @for (acc of accounts(); track acc.id) {
+                  <option [value]="'account:' + acc.id">
+                    {{ acc.name }} ({{ acc.masked_number }})
+                  </option>
+                }
+              </optgroup>
+              <optgroup label="Tarjetas">
+                @for (card of cards(); track card.id) {
+                  <option [value]="'card:' + card.id">
+                    {{ card.name }} ({{ card.masked_number }})
+                  </option>
+                }
+              </optgroup>
+            </select>
+          </label>
+        </div>
         <form
           (ngSubmit)="addTransaction()"
           style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px;"
@@ -207,6 +231,7 @@ import { PdfImportComponent } from './pdf-import.component';
           <thead>
             <tr style="text-align:left; border-bottom:1px solid #d1d5db;">
               <th>Fecha</th>
+              <th>Origen</th>
               <th>Descripción</th>
               <th>Tipo</th>
               <th>Monto</th>
@@ -214,9 +239,10 @@ import { PdfImportComponent } from './pdf-import.component';
             </tr>
           </thead>
           <tbody>
-            @for (tx of transactions(); track tx.id) {
+            @for (tx of filteredTransactions(); track tx.id) {
               <tr style="border-bottom:1px solid #f3f4f6;">
                 <td>{{ tx.transaction_date }}</td>
+                <td style="font-size:13px; color:#4b5563;">{{ getTransactionOrigin(tx) }}</td>
                 <td>{{ tx.description }}</td>
                 <td>{{ tx.transaction_type }}</td>
                 <td>
@@ -363,5 +389,30 @@ export class FinanceWorkspaceComponent implements OnInit {
       next: () => this.loadAll(),
       error: (err) => this.errorMsg.set(err?.error?.detail ?? 'Error al eliminar movimiento'),
     });
+  }
+
+  readonly txFilter = signal<string>('all');
+
+  readonly filteredTransactions = computed(() => {
+    const filter = this.txFilter();
+    const all = this.transactions();
+    if (filter === 'all') return all;
+
+    const [kind, id] = filter.split(':');
+    return kind === 'account'
+      ? all.filter((tx) => tx.account_id === id)
+      : all.filter((tx) => tx.card_id === id);
+  });
+
+  getTransactionOrigin(tx: Transaction): string {
+    if (tx.account_id) {
+      const acc = this.accounts().find((a) => a.id === tx.account_id);
+      return acc ? `Cuenta: ${acc.name} (${acc.masked_number})` : 'Cuenta';
+    }
+    if (tx.card_id) {
+      const card = this.cards().find((c) => c.id === tx.card_id);
+      return card ? `Tarjeta: ${card.name} (${card.masked_number})` : 'Tarjeta';
+    }
+    return '—';
   }
 }
