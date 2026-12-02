@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { environment } from '../environments/environment';
 import { AuthService } from './core/auth/auth.service';
+import { FinanceWorkspaceComponent } from './features/finance/finance-workspace.component';
 
 @Component({
   selector: 'app-root',
@@ -10,9 +11,12 @@ import { AuthService } from './core/auth/auth.service';
       <h1>Kairos</h1>
 
       @if (auth.isAuthenticated()) {
-        <p>Sesión iniciada como: <strong>{{ auth.account()?.name }}</strong></p>
+        <p>
+          Sesión iniciada como: <strong>{{ auth.account()?.name }}</strong>
+        </p>
         <button (click)="loadProfile()">Probar GET /api/v1/me</button>
         <button (click)="auth.logout()" style="margin-left: 0.5rem;">Cerrar sesión</button>
+        <app-finance-workspace />
 
         @if (profile()) {
           <pre style="margin-top: 1rem; background: #f4f4f4; padding: 1rem;">{{ profile() }}</pre>
@@ -22,6 +26,7 @@ import { AuthService } from './core/auth/auth.service';
       }
     </main>
   `,
+  imports: [FinanceWorkspaceComponent],
 })
 export class App {
   readonly auth = inject(AuthService);
