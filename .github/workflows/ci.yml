@@ -33,6 +33,12 @@ jobs:
         run: ruff check src
 
       - name: Verify FastAPI app imports cleanly
+        env:
+          DATABASE_URL: postgresql+psycopg://user:pass@localhost:5432/kairos
+          ENTRA_TENANT_SUBDOMAIN: ci-placeholder
+          ENTRA_TENANT_ID: 00000000-0000-0000-0000-000000000000
+          ENTRA_API_CLIENT_ID: 00000000-0000-0000-0000-000000000001
+          ENTRA_WEB_CLIENT_ID: 00000000-0000-0000-0000-000000000002
         run: python -c "from src.main import app; print(app.title)"
 
   frontend-check:

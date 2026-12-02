@@ -48,10 +48,18 @@ def verify_jwt_token(
 
     return payload
 
+def _extract_email(claims: dict[str, Any], external_id: str) -> str:
+    if claims.get("email"):
+        return str(claims["email"])
+    if isinstance(claims.get("emails"), list) and claims["emails"]:
+        return str(claims["emails"][0])
+    if claims.get("preferred_username"):
+        return str(claims["preferred_username"])
+    return f"{external_id}@unknown.local"
 
 def get_current_user(
-    claims: Annotated[dict[str, Any], Depends(verify_jwt_token)],
-    db: Annotated[Session, Depends(get_db)],
+    claims: dict[str, Any] = Depends(verify_jwt_token),
+    db: Session = Depends(get_db),
 ) -> UserModel:
     external_id = claims.get("oid") or claims.get("sub")
     if not external_id:
@@ -60,20 +68,34 @@ def get_current_user(
             detail="El token no contiene identificador de usuario",
         )
 
+    email = _extract_email(claims, external_id)
+    full_name = claims.get("name") or email.split("@")[0]
+
+    # 1. Buscar por external_auth_id
     user = db.scalar(
         select(UserModel).where(UserModel.external_auth_id == external_id)
     )
     if user:
+        # Si antes se guardó con el código fallback, actualiza al correo real
+        if user.email.endswith("@unknown.local") and not email.endswith("@unknown.local"):
+            user.email = email
+            db.commit()
+            db.refresh(user)
         return user
 
-    # Primera vez que entra: lo registramos automáticamente en PostgreSQL
-    email = (
-        claims.get("email")
-        or claims.get("preferred_username")
-        or f"{external_id}@unknown.local"
-    )
-    full_name = claims.get("name") or email.split("@")[0]
+    # 2. Si se borró en Entra y volvió a registrarse con el mismo correo, re-vincular
+    if not email.endswith("@unknown.local"):
+        existing_by_email = db.scalar(
+            select(UserModel).where(UserModel.email == email)
+        )
+        if existing_by_email:
+            existing_by_email.external_auth_id = external_id
+            existing_by_email.full_name = full_name
+            db.commit()
+            db.refresh(existing_by_email)
+            return existing_by_email
 
+    # 3. Usuario completamente nuevo
     user = UserModel(
         external_auth_id=external_id,
         email=email,
