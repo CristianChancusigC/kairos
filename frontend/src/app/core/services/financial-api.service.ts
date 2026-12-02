@@ -57,4 +57,32 @@ export class FinancialApiService {
   deleteTransaction(id: string): Observable<void> {
     return this.http.delete<void>(`${this.apiUrl}/transactions/${id}`);
   }
+
+  importStatement(payload: {
+    account_id?: string | null;
+    card_id?: string | null;
+    file_hash: string;
+    statement_period: string;
+    transactions: {
+      transaction_date: string;
+      description: string;
+      amount: number;
+      transaction_type: 'income' | 'expense';
+      reference_number: string | null;
+      installment_current: number | null;
+      installment_total: number | null;
+    }[];
+  }): Observable<{
+    id: string;
+    records_imported: number;
+    records_skipped: number;
+    status: string;
+  }> {
+    return this.http.post<{
+      id: string;
+      records_imported: number;
+      records_skipped: number;
+      status: string;
+    }>(`${this.apiUrl}/statements/import`, payload);
+  }
 }
