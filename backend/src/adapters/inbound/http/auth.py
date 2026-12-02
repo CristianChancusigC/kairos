@@ -58,8 +58,8 @@ def _extract_email(claims: dict[str, Any], external_id: str) -> str:
     return f"{external_id}@unknown.local"
 
 def get_current_user(
-    claims: dict[str, Any] = Depends(verify_jwt_token),
-    db: Session = Depends(get_db),
+    claims: Annotated[dict[str, Any], Depends(verify_jwt_token)],
+    db: Annotated[Session, Depends(get_db)],
 ) -> UserModel:
     external_id = claims.get("oid") or claims.get("sub")
     if not external_id:
