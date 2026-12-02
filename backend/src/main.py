@@ -2,6 +2,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.adapters.inbound.http.health_router import router as health_router
+from src.adapters.inbound.http.routers.accounts import router as accounts_router
+from src.adapters.inbound.http.routers.banks import router as banks_router
+from src.adapters.inbound.http.routers.cards import router as cards_router
+from src.adapters.inbound.http.routers.categories import router as categories_router
+from src.adapters.inbound.http.routers.transactions import router as transactions_router
 from src.adapters.inbound.http.routers.users import router as users_router
 from src.config import settings
 
@@ -16,4 +21,9 @@ app.add_middleware(
 )
 
 app.include_router(health_router, prefix=settings.api_v1_prefix)
-app.include_router(users_router)
+app.include_router(users_router, prefix=settings.api_v1_prefix)
+app.include_router(banks_router, prefix=settings.api_v1_prefix)
+app.include_router(accounts_router, prefix=settings.api_v1_prefix)
+app.include_router(cards_router, prefix=settings.api_v1_prefix)
+app.include_router(categories_router, prefix=settings.api_v1_prefix)
+app.include_router(transactions_router, prefix=settings.api_v1_prefix)

@@ -5,8 +5,7 @@ from fastapi import APIRouter, Depends
 from src.adapters.inbound.http.auth import get_current_user
 from src.adapters.outbound.persistence.models.identity import UserModel
 
-router = APIRouter(prefix="/api/v1", tags=["Users"])
-
+router = APIRouter(tags=["Users"])
 
 @router.get("/me")
 def read_current_user(
