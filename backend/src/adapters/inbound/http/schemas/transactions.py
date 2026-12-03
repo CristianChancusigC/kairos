@@ -65,6 +65,9 @@ class TransactionResponse(BaseModel):
     created_at: datetime
 
 
+class TransactionCategoryUpdate(BaseModel):
+    category_id: uuid.UUID | None = None
+
 # --- Internal Transfers ---
 class TransferCreate(BaseModel):
     from_account_id: uuid.UUID

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from src.adapters.inbound.http.auth import get_current_user
 from src.adapters.inbound.http.schemas.transactions import (
+    TransactionCategoryUpdate,
     TransactionCreate,
     TransactionResponse,
     TransferCreate,
@@ -287,3 +288,26 @@ def delete_transaction(
 
     db.delete(tx)
     db.commit()
+
+@router.patch("/{transaction_id}/category", response_model=TransactionResponse)
+def update_transaction_category(
+    transaction_id: uuid.UUID,
+    payload: TransactionCategoryUpdate,
+    current_user: Annotated[UserModel, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> TransactionModel:
+    tx = db.scalar(
+        select(TransactionModel).where(
+            TransactionModel.id == transaction_id,
+            TransactionModel.user_id == current_user.id,
+        )
+    )
+    if not tx:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Movimiento no encontrado"
+        )
+
+    tx.category_id = payload.category_id
+    db.commit()
+    db.refresh(tx)
+    return tx
