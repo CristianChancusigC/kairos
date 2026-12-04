@@ -1,22 +1,24 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
 import type {
   AccountType,
   Bank,
   CardType,
+  Category,
   FinancialAccount,
   PaymentCard,
   Transaction,
 } from '../../core/models/financial.models';
 import { FinancialApiService } from '../../core/services/financial-api.service';
 import { PdfImportComponent } from './pdf-import.component';
+import { PlanningDashboardComponent } from './planning-dashboard.component';
 
 @Component({
   selector: 'app-finance-workspace',
   standalone: true,
-  imports: [CommonModule, FormsModule, PdfImportComponent],
+  imports: [CommonModule, FormsModule, PdfImportComponent, PlanningDashboardComponent],
   template: `
     <div style="max-width: 960px; margin: 24px auto; font-family: system-ui, sans-serif;">
       <h2>Kairos — Núcleo Financiero</h2>
@@ -28,6 +30,8 @@ import { PdfImportComponent } from './pdf-import.component';
           {{ errorMsg() }}
         </div>
       }
+
+      <app-planning-dashboard #dashboard [categories]="categories()" (changed)="loadAll()" />
 
       <app-pdf-import [accounts]="accounts()" [cards]="cards()" (imported)="loadAll()" />
 
@@ -172,7 +176,7 @@ import { PdfImportComponent } from './pdf-import.component';
         </ul>
       </section>
 
-      <!-- 4. MOVIMIENTOS MANUALES -->
+      <!-- 4. MOVIMIENTOS -->
       <section style="border:1px solid #e5e7eb; padding:16px; border-radius:8px;">
         <div
           style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;"
@@ -233,6 +237,7 @@ import { PdfImportComponent } from './pdf-import.component';
               <th>Fecha</th>
               <th>Origen</th>
               <th>Descripción</th>
+              <th>Categoría</th>
               <th>Tipo</th>
               <th>Monto</th>
               <th></th>
@@ -244,6 +249,17 @@ import { PdfImportComponent } from './pdf-import.component';
                 <td>{{ tx.transaction_date }}</td>
                 <td style="font-size:13px; color:#4b5563;">{{ getTransactionOrigin(tx) }}</td>
                 <td>{{ tx.description }}</td>
+                <td>
+                  <select
+                    [ngModel]="tx.category_id ?? ''"
+                    (ngModelChange)="assignCategory(tx.id, $event)"
+                  >
+                    <option value="">Sin categoría</option>
+                    @for (cat of categories(); track cat.id) {
+                      <option [value]="cat.id">{{ cat.name }}</option>
+                    }
+                  </select>
+                </td>
                 <td>{{ tx.transaction_type }}</td>
                 <td>
                   <strong>\${{ tx.amount }}</strong>
@@ -260,11 +276,13 @@ import { PdfImportComponent } from './pdf-import.component';
 export class FinanceWorkspaceComponent implements OnInit {
   private readonly api = inject(FinancialApiService);
 
+  private readonly dashboard = viewChild(PlanningDashboardComponent);
   readonly banks = signal<Bank[]>([]);
   readonly accounts = signal<FinancialAccount[]>([]);
   readonly cards = signal<PaymentCard[]>([]);
   readonly transactions = signal<Transaction[]>([]);
   readonly errorMsg = signal<string | null>(null);
+  readonly categories = signal<Category[]>([]);
 
   // Form states
   newBankName = '';
@@ -299,12 +317,15 @@ export class FinanceWorkspaceComponent implements OnInit {
       accounts: this.api.getAccounts(),
       cards: this.api.getCards(),
       transactions: this.api.getTransactions(),
+      categories: this.api.getCategories(),
     }).subscribe({
       next: (res) => {
         this.banks.set(res.banks);
         this.accounts.set(res.accounts);
         this.cards.set(res.cards);
         this.transactions.set(res.transactions);
+        this.categories.set(res.categories);
+        this.dashboard()?.loadSummary();
       },
       error: (err) => this.errorMsg.set(err?.error?.detail ?? 'Error al cargar datos financieros'),
     });
@@ -388,6 +409,13 @@ export class FinanceWorkspaceComponent implements OnInit {
     this.api.deleteTransaction(id).subscribe({
       next: () => this.loadAll(),
       error: (err) => this.errorMsg.set(err?.error?.detail ?? 'Error al eliminar movimiento'),
+    });
+  }
+
+  assignCategory(txId: string, categoryId: string): void {
+    this.api.updateTransactionCategory(txId, categoryId || null).subscribe({
+      next: () => this.loadAll(),
+      error: (err) => this.errorMsg.set(err?.error?.detail ?? 'Error al asignar categoría'),
     });
   }
 
