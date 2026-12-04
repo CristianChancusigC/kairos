@@ -9,6 +9,7 @@ from src.adapters.inbound.http.auth import get_current_user
 from src.adapters.inbound.http.schemas.transactions import (
     CategoryCreate,
     CategoryResponse,
+    CategoryUpdate,
 )
 from src.adapters.outbound.persistence.db import get_db
 from src.adapters.outbound.persistence.models.identity import UserModel
@@ -52,6 +53,33 @@ def create_category(
     db.refresh(category)
     return category
 
+@router.patch("/{category_id}", response_model=CategoryResponse)
+def update_category(
+    category_id: uuid.UUID,
+    payload: CategoryUpdate,
+    current_user: Annotated[UserModel, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> CategoryModel:
+    category = db.scalar(
+        select(CategoryModel).where(
+            CategoryModel.id == category_id,
+            CategoryModel.user_id == current_user.id,
+        )
+    )
+    if not category:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Categoría no encontrada o es global",
+        )
+
+    if payload.name is not None:
+        category.name = payload.name.strip()
+    if payload.icon is not None:
+        category.icon = payload.icon.strip() or None
+
+    db.commit()
+    db.refresh(category)
+    return category
 
 @router.delete("/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_category(

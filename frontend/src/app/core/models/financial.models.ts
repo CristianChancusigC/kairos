@@ -82,3 +82,91 @@ export interface TransactionCreate {
   transaction_type: 'income' | 'expense';
   notes?: string | null;
 }
+
+export interface Category {
+  id: string;
+  user_id: string | null;
+  parent_id: string | null;
+  name: string;
+  icon: string | null;
+}
+
+export interface CategoryCreate {
+  name: string;
+  icon?: string | null;
+}
+
+export interface BudgetCreate {
+  category_id: string;
+  month_year: string; // YYYY-MM
+  limit_amount: number;
+}
+
+export type GoalPriority = 'high' | 'medium' | 'low';
+
+export interface GoalCreate {
+  linked_account_id?: string | null;
+  name: string;
+  description?: string | null;
+  target_amount: number;
+  current_amount: number;
+  deadline: string; // YYYY-MM-DD
+  priority: GoalPriority;
+}
+
+export interface GoalContributionCreate {
+  amount: number;
+  contribution_date: string;
+  notes?: string | null;
+}
+
+export interface BudgetStatusItem {
+  budget_id: string;
+  category_id: string;
+  category_name: string;
+  limit_amount: string;
+  spent_amount: string;
+  remaining_amount: string;
+  percentage_used: string;
+  status: 'ok' | 'warning' | 'exceeded';
+}
+
+export interface GoalProgressItem {
+  goal_id: string;
+  name: string;
+  priority: GoalPriority;
+  status: string;
+  target_amount: string;
+  current_amount: string;
+  remaining_amount: string;
+  percentage_completed: string;
+  deadline: string;
+}
+
+export interface AlertItem {
+  severity: 'warning' | 'critical';
+  title: string;
+  message: string;
+}
+
+export interface CategoryBreakdownItem {
+  category_id: string | null;
+  category_name: string;
+  spent_amount: string;
+  percentage_of_expenses: string;
+}
+
+export interface DashboardSummary {
+  month_year: string;
+  total_accounts_balance: string;
+  monthly_income: string;
+  monthly_expenses: string;
+  net_cash_flow: string;
+  projected_monthly_expenses: string;
+  days_elapsed: number;
+  days_in_month: number;
+  budgets: BudgetStatusItem[];
+  goals: GoalProgressItem[];
+  alerts: AlertItem[];
+  expenses_by_category: CategoryBreakdownItem[];
+}

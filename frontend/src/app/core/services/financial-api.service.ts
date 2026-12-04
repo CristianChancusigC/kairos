@@ -6,8 +6,14 @@ import type {
   AccountCreate,
   Bank,
   BankCreate,
+  BudgetCreate,
   CardCreate,
+  Category,
+  CategoryCreate,
+  DashboardSummary,
   FinancialAccount,
+  GoalContributionCreate,
+  GoalCreate,
   PaymentCard,
   Transaction,
   TransactionCreate,
@@ -56,6 +62,53 @@ export class FinancialApiService {
 
   deleteTransaction(id: string): Observable<void> {
     return this.http.delete<void>(`${this.apiUrl}/transactions/${id}`);
+  }
+
+  // Categories
+  getCategories(): Observable<Category[]> {
+    return this.http.get<Category[]>(`${this.apiUrl}/categories`);
+  }
+
+  createCategory(payload: CategoryCreate): Observable<Category> {
+    return this.http.post<Category>(`${this.apiUrl}/categories`, payload);
+  }
+
+  updateTransactionCategory(txId: string, categoryId: string | null): Observable<Transaction> {
+    return this.http.patch<Transaction>(`${this.apiUrl}/transactions/${txId}/category`, {
+      category_id: categoryId,
+    });
+  }
+
+  // Budgets
+  createBudget(payload: BudgetCreate): Observable<unknown> {
+    return this.http.post(`${this.apiUrl}/budgets`, payload);
+  }
+
+  deleteBudget(budgetId: string): Observable<void> {
+    return this.http.delete<void>(`${this.apiUrl}/budgets/${budgetId}`);
+  }
+
+  // Goals
+  createGoal(payload: GoalCreate): Observable<unknown> {
+    return this.http.post(`${this.apiUrl}/goals`, payload);
+  }
+
+  addGoalContribution(goalId: string, payload: GoalContributionCreate): Observable<unknown> {
+    return this.http.post(`${this.apiUrl}/goals/${goalId}/contributions`, payload);
+  }
+
+  deleteGoal(goalId: string): Observable<void> {
+    return this.http.delete<void>(`${this.apiUrl}/goals/${goalId}`);
+  }
+
+  // Dashboard
+  getDashboardSummary(monthYear?: string): Observable<DashboardSummary> {
+    const query = monthYear ? `?month_year=${monthYear}` : '';
+    return this.http.get<DashboardSummary>(`${this.apiUrl}/dashboard/summary${query}`);
+  }
+
+  updateCategory(categoryId: string, payload: { name: string }): Observable<Category> {
+    return this.http.patch<Category>(`${this.apiUrl}/categories/${categoryId}`, payload);
   }
 
   importStatement(payload: {

@@ -11,6 +11,7 @@ from src.adapters.inbound.http.auth import get_current_user
 from src.adapters.inbound.http.schemas.dashboard import (
     AlertItem,
     BudgetStatusItem,
+    CategoryBreakdownItem,
     DashboardSummaryResponse,
     GoalProgressItem,
 )
@@ -81,6 +82,7 @@ def get_dashboard_summary(
     monthly_income = Decimal("0.00")
     monthly_expenses = Decimal("0.00")
     spent_by_category: dict = {}
+    uncategorized_spent = Decimal("0.00")
 
     for tx in monthly_txs:
         if tx.transaction_type == "income":
@@ -91,6 +93,8 @@ def get_dashboard_summary(
                 spent_by_category[tx.category_id] = (
                     spent_by_category.get(tx.category_id, Decimal("0.00")) + tx.amount
                 )
+            else:
+                uncategorized_spent += tx.amount
 
     net_cash_flow = monthly_income - monthly_expenses
 
@@ -121,6 +125,39 @@ def get_dashboard_summary(
             )
         ).all()
     }
+
+    expenses_by_category: list[CategoryBreakdownItem] = []
+    for cat_id, spent in spent_by_category.items():
+        pct_exp = (
+            _q2((spent / monthly_expenses) * Decimal("100"))
+            if monthly_expenses > 0
+            else Decimal("0.00")
+        )
+        expenses_by_category.append(
+            CategoryBreakdownItem(
+                category_id=cat_id,
+                category_name=categories.get(cat_id, "Sin categoría"),
+                spent_amount=_q2(spent),
+                percentage_of_expenses=pct_exp,
+            )
+        )
+
+    if uncategorized_spent > 0:
+        pct_uncat = (
+            _q2((uncategorized_spent / monthly_expenses) * Decimal("100"))
+            if monthly_expenses > 0
+            else Decimal("0.00")
+        )
+        expenses_by_category.append(
+            CategoryBreakdownItem(
+                category_id=None,
+                category_name="Sin categoría",
+                spent_amount=_q2(uncategorized_spent),
+                percentage_of_expenses=pct_uncat,
+            )
+        )
+
+    expenses_by_category.sort(key=lambda item: item.spent_amount, reverse=True)
 
     budget_items: list[BudgetStatusItem] = []
     alerts: list[AlertItem] = []
@@ -220,4 +257,5 @@ def get_dashboard_summary(
         budgets=budget_items,
         goals=goal_items,
         alerts=alerts,
+        expenses_by_category=expenses_by_category,
     )
