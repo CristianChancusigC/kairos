@@ -84,10 +84,17 @@ import { FinancialApiService } from '../../core/services/financial-api.service';
             @for (item of s.expenses_by_category; track item.category_id ?? 'uncat') {
               <div style="margin-bottom:8px;">
                 <div style="display:flex; justify-content:space-between; font-size:14px;">
-                  <span><strong>{{ item.category_name }}</strong></span>
-                  <span>\${{ item.spent_amount }} ({{ item.percentage_of_expenses }}% de tus gastos)</span>
+                  <span
+                    ><strong>{{ item.category_name }}</strong></span
+                  >
+                  <span
+                    >\${{ item.spent_amount }} ({{ item.percentage_of_expenses }}% de tus
+                    gastos)</span
+                  >
                 </div>
-                <div style="height:8px; background:#e5e7eb; border-radius:4px; overflow:hidden; margin-top:4px;">
+                <div
+                  style="height:8px; background:#e5e7eb; border-radius:4px; overflow:hidden; margin-top:4px;"
+                >
                   <div
                     [style.width.%]="+item.percentage_of_expenses"
                     [style.background]="item.category_id ? '#4f46e5' : '#9ca3af'"
@@ -103,36 +110,105 @@ import { FinancialApiService } from '../../core/services/financial-api.service';
         <div style="margin-top:20px; border-top:1px solid #e5e7eb; padding-top:14px;">
           <h4>Categorías y Presupuestos ({{ s.month_year }})</h4>
 
-          <form (ngSubmit)="addCategory()" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-            <input [(ngModel)]="newCatName" name="catName" placeholder="Nueva categoría (Ej: Alimentación)" required />
+          <form
+            (ngSubmit)="addCategory()"
+            style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;"
+          >
+            <input
+              [(ngModel)]="newCatName"
+              name="catName"
+              placeholder="Nueva categoría (Ej: Alimentación)"
+              required
+            />
             <button type="submit">Crear Categoría</button>
           </form>
 
           @if (categories().length > 0) {
             <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
               @for (cat of categories(); track cat.id) {
-                <div style="display:flex; align-items:center; gap:4px; background:#f3f4f6; padding:4px 8px; border-radius:6px; font-size:13px;">
+                <div
+                  style="display:flex; align-items:center; gap:4px; background:#f3f4f6; padding:4px 8px; border-radius:6px; font-size:13px;"
+                >
                   @if (editingCatId() === cat.id) {
-                    <input [(ngModel)]="editingCatName" [name]="'editCat_' + cat.id" style="width:130px;" />
+                    <input
+                      [(ngModel)]="editingCatName"
+                      [name]="'editCat_' + cat.id"
+                      style="width:130px;"
+                    />
                     <button type="button" (click)="saveCategoryEdit(cat.id)">Guardar</button>
                     <button type="button" (click)="cancelCategoryEdit()">Cancelar</button>
                   } @else {
                     <span>{{ cat.name }}</span>
-                    <button type="button" (click)="startCategoryEdit(cat)" style="font-size:11px;">Editar</button>
+                    <button type="button" (click)="startCategoryEdit(cat)" style="font-size:11px;">
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      (click)="startCategoryDelete(cat)"
+                      style="font-size:11px; color:#991b1b;"
+                    >
+                      Eliminar
+                    </button>
                   }
                 </div>
               }
             </div>
           }
 
-          <form (ngSubmit)="addBudget()" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+          @if (deletingCat(); as target) {
+            <div
+              style="background:#fef2f2; border:1px solid #fecaca; padding:10px; border-radius:6px; margin-bottom:14px; font-size:13px;"
+            >
+              <p style="margin:0 0 8px 0; color:#991b1b;">
+                ¿Seguro que deseas eliminar la categoría <strong>{{ target.name }}</strong>?
+              </p>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <label>
+                  Si está en uso, mover sus movimientos a:
+                  <select
+                    [(ngModel)]="replacementCatId"
+                    name="replacementCatId"
+                    style="margin-left:4px;"
+                  >
+                    <option value="">Dejar sin categoría</option>
+                    @for (other of categories(); track other.id) {
+                      @if (other.id !== target.id) {
+                        <option [value]="other.id">{{ other.name }}</option>
+                      }
+                    }
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  (click)="confirmCategoryDelete()"
+                  style="background:#dc2626; color:white; border:none; padding:4px 10px; border-radius:4px;"
+                >
+                  Confirmar eliminación
+                </button>
+                <button type="button" (click)="cancelCategoryDelete()">Cancelar</button>
+              </div>
+            </div>
+          }
+
+          <form
+            (ngSubmit)="addBudget()"
+            style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;"
+          >
             <select [(ngModel)]="newBudgetCategoryId" name="bCat" required>
               <option value="">Selecciona categoría...</option>
               @for (cat of categories(); track cat.id) {
                 <option [value]="cat.id">{{ cat.name }}</option>
               }
             </select>
-            <input type="number" step="0.01" [(ngModel)]="newBudgetLimit" name="bLimit" placeholder="Límite mensual ($)" required style="width:140px;" />
+            <input
+              type="number"
+              step="0.01"
+              [(ngModel)]="newBudgetLimit"
+              name="bLimit"
+              placeholder="Límite mensual ($)"
+              required
+              style="width:140px;"
+            />
             <button type="submit">Definir Presupuesto</button>
           </form>
 
@@ -142,13 +218,23 @@ import { FinancialApiService } from '../../core/services/financial-api.service';
                 <strong>{{ b.category_name }}</strong>
                 <span>
                   \${{ b.spent_amount }} / \${{ b.limit_amount }} ({{ b.percentage_used }}%)
-                  <button (click)="removeBudget(b.budget_id)" style="margin-left:8px;">Eliminar</button>
+                  <button (click)="removeBudget(b.budget_id)" style="margin-left:8px;">
+                    Eliminar
+                  </button>
                 </span>
               </div>
-              <div style="height:8px; background:#e5e7eb; border-radius:4px; overflow:hidden; margin-top:6px;">
+              <div
+                style="height:8px; background:#e5e7eb; border-radius:4px; overflow:hidden; margin-top:6px;"
+              >
                 <div
                   [style.width.%]="+b.percentage_used > 100 ? 100 : +b.percentage_used"
-                  [style.background]="b.status === 'exceeded' ? '#dc2626' : b.status === 'warning' ? '#f59e0b' : '#16a34a'"
+                  [style.background]="
+                    b.status === 'exceeded'
+                      ? '#dc2626'
+                      : b.status === 'warning'
+                        ? '#f59e0b'
+                        : '#16a34a'
+                  "
                   style="height:100%;"
                 ></div>
               </div>
@@ -240,7 +326,9 @@ export class PlanningDashboardComponent implements OnInit {
   readonly summary = signal<DashboardSummary | null>(null);
   readonly errorMsg = signal<string | null>(null);
   readonly editingCatId = signal<string | null>(null);
+  readonly deletingCat = signal<Category | null>(null);
 
+  replacementCatId = '';
   newCatName = '';
   newBudgetCategoryId = '';
   editingCatName = '';
@@ -367,6 +455,30 @@ export class PlanningDashboardComponent implements OnInit {
     this.api.deleteGoal(id).subscribe({
       next: () => this.loadSummary(),
       error: (err) => this.errorMsg.set(err?.error?.detail ?? 'Error al eliminar objetivo'),
+    });
+  }
+
+  startCategoryDelete(cat: Category): void {
+    this.deletingCat.set(cat);
+    this.replacementCatId = '';
+  }
+
+  cancelCategoryDelete(): void {
+    this.deletingCat.set(null);
+    this.replacementCatId = '';
+  }
+
+  confirmCategoryDelete(): void {
+    const cat = this.deletingCat();
+    if (!cat) return;
+
+    this.api.deleteCategory(cat.id, this.replacementCatId || null).subscribe({
+      next: () => {
+        this.cancelCategoryDelete();
+        this.changed.emit();
+        this.loadSummary();
+      },
+      error: (err) => this.errorMsg.set(err?.error?.detail ?? 'Error al eliminar categoría'),
     });
   }
 }
