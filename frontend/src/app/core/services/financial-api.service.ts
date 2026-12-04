@@ -111,6 +111,11 @@ export class FinancialApiService {
     return this.http.patch<Category>(`${this.apiUrl}/categories/${categoryId}`, payload);
   }
 
+  deleteCategory(categoryId: string, replacementCategoryId?: string | null): Observable<void> {
+    const query = replacementCategoryId ? `?replacement_category_id=${replacementCategoryId}` : '';
+    return this.http.delete<void>(`${this.apiUrl}/categories/${categoryId}${query}`);
+  }
+
   importStatement(payload: {
     account_id?: string | null;
     card_id?: string | null;
