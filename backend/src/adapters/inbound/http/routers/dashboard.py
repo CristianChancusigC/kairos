@@ -129,7 +129,7 @@ def get_dashboard_summary(
     expenses_by_category: list[CategoryBreakdownItem] = []
     for cat_id, spent in spent_by_category.items():
         pct_exp = (
-            _q2((spent / monthly_expenses) * Decimal("100"))
+            _q2((spent / monthly_expenses) * Decimal(100))
             if monthly_expenses > 0
             else Decimal("0.00")
         )
@@ -144,7 +144,7 @@ def get_dashboard_summary(
 
     if uncategorized_spent > 0:
         pct_uncat = (
-            _q2((uncategorized_spent / monthly_expenses) * Decimal("100"))
+            _q2((uncategorized_spent / monthly_expenses) * Decimal(100))
             if monthly_expenses > 0
             else Decimal("0.00")
         )
