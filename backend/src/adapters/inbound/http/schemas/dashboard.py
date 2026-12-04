@@ -34,6 +34,11 @@ class AlertItem(BaseModel):
     title: str
     message: str
 
+class CategoryBreakdownItem(BaseModel):
+    category_id: uuid.UUID | None
+    category_name: str
+    spent_amount: Decimal
+    percentage_of_expenses: Decimal
 
 class DashboardSummaryResponse(BaseModel):
     month_year: str
@@ -47,3 +52,8 @@ class DashboardSummaryResponse(BaseModel):
     budgets: list[BudgetStatusItem]
     goals: list[GoalProgressItem]
     alerts: list[AlertItem]
+    expenses_by_category: list[CategoryBreakdownItem]
+    budgets: list[BudgetStatusItem]
+    goals: list[GoalProgressItem]
+    alerts: list[AlertItem]
+    
