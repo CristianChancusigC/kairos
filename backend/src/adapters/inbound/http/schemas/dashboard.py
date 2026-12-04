@@ -53,7 +53,3 @@ class DashboardSummaryResponse(BaseModel):
     goals: list[GoalProgressItem]
     alerts: list[AlertItem]
     expenses_by_category: list[CategoryBreakdownItem]
-    budgets: list[BudgetStatusItem]
-    goals: list[GoalProgressItem]
-    alerts: list[AlertItem]
-    
