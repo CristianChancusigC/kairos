@@ -4,17 +4,21 @@ import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import type {
   AccountCreate,
+  AutoCategorizeResponse,
   Bank,
   BankCreate,
   BudgetCreate,
   CardCreate,
   Category,
   CategoryCreate,
+  ChatResponse,
   DashboardSummary,
   FinancialAccount,
   GoalContributionCreate,
   GoalCreate,
   PaymentCard,
+  PurchaseSimulationRequest,
+  PurchaseSimulationResponse,
   Transaction,
   TransactionCreate,
 } from '../models/financial.models';
@@ -114,6 +118,24 @@ export class FinancialApiService {
   deleteCategory(categoryId: string, replacementCategoryId?: string | null): Observable<void> {
     const query = replacementCategoryId ? `?replacement_category_id=${replacementCategoryId}` : '';
     return this.http.delete<void>(`${this.apiUrl}/categories/${categoryId}${query}`);
+  }
+
+  autoCategorize(limit = 50): Observable<AutoCategorizeResponse> {
+    return this.http.post<AutoCategorizeResponse>(
+      `${this.apiUrl}/ai/categorize?limit=${limit}`,
+      {},
+    );
+  }
+
+  simulatePurchase(payload: PurchaseSimulationRequest): Observable<PurchaseSimulationResponse> {
+    return this.http.post<PurchaseSimulationResponse>(
+      `${this.apiUrl}/ai/simulate-purchase`,
+      payload,
+    );
+  }
+
+  chatWithAssistant(message: string): Observable<ChatResponse> {
+    return this.http.post<ChatResponse>(`${this.apiUrl}/ai/chat`, { message });
   }
 
   importStatement(payload: {

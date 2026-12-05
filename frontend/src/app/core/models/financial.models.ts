@@ -170,3 +170,34 @@ export interface DashboardSummary {
   alerts: AlertItem[];
   expenses_by_category: CategoryBreakdownItem[];
 }
+
+export interface AutoCategorizeResponse {
+  processed: number;
+  categorized: number;
+  uncategorized: number;
+}
+
+export interface PurchaseSimulationRequest {
+  item_name: string;
+  amount: number;
+  installments: number;
+  month_year?: string;
+}
+
+export interface PurchaseSimulationResponse {
+  item_name: string;
+  total_amount: string;
+  installments: number;
+  monthly_impact: string;
+  current_total_balance: string;
+  balance_after_first_payment: string;
+  current_net_cash_flow: string;
+  projected_net_cash_flow: string;
+  risk_level: 'low' | 'medium' | 'high';
+  recommendation: string;
+}
+
+export interface ChatResponse {
+  reply: string;
+  tools_used: string[];
+}
