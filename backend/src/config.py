@@ -21,6 +21,15 @@ class Settings(BaseSettings):
     entra_api_client_id: str
     entra_web_client_id: str
 
+    # AI Provider: "foundry" | "ollama" | "mock"
+    ai_provider: str = "mock"
+    azure_foundry_endpoint: str = ""
+    azure_foundry_api_key: str = ""
+    azure_foundry_deployment: str = "gpt-4o-mini"
+    azure_foundry_api_version: str = "2024-10-21"
+    ollama_base_url: str = "http://localhost:11434/v1"
+    ollama_model: str = "qwen2.5-coder"
+
     @property
     def entra_jwks_url(self) -> str:
         return (
