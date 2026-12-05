@@ -1,4 +1,5 @@
-from typing import Protocol
+from collections.abc import Callable
+from typing import Any, Protocol
 
 
 class AIProviderPort(Protocol):
@@ -8,4 +9,17 @@ class AIProviderPort(Protocol):
         categories: list[str],
     ) -> dict[str, str | None]:
         """Recibe [{id, description}] y nombres de categorías; devuelve {tx_id: category_name | None}."""
+        ...
+
+    def advise_purchase(self, simulation_context: dict[str, Any]) -> str:
+        """Genera una recomendación breve en español a partir del cálculo determinístico de una compra."""
+        ...
+
+    def chat_with_tools(
+        self,
+        user_message: str,
+        tools: list[dict[str, Any]],
+        tool_executor: Callable[[str, dict[str, Any]], dict[str, Any]],
+    ) -> tuple[str, list[str]]:
+        """Ejecuta el ciclo de chat con tool-calling y devuelve (respuesta_final, tools_usadas)."""
         ...
