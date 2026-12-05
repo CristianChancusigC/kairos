@@ -1,12 +1,16 @@
 import json
-from typing import ClassVar, Any
+from collections.abc import Callable
+from typing import Any, ClassVar
 
 from openai import AzureOpenAI, OpenAI
 
+from src.adapters.outbound.ai.prompts import (
+    ADVISE_PURCHASE_SYSTEM_PROMPT,
+    CATEGORIZE_SYSTEM_PROMPT,
+    CHAT_SYSTEM_PROMPT,
+)
 from src.config import settings
 from src.ports.ai_provider import AIProviderPort
-
-from collections.abc import Callable
 
 
 class OpenAICompatibleAIAdapter:
@@ -22,12 +26,7 @@ class OpenAICompatibleAIAdapter:
         if not transactions or not categories:
             return {}
 
-        system_prompt = (
-            "Eres un clasificador financiero estricto. "
-            "Asigna cada transacción a UNA de las categorías permitidas o null si ninguna aplica. "
-            "Responde ÚNICAMENTE un objeto JSON válido con la estructura: "
-            '{"assignments": {"<tx_id>": "<nombre_exacto_categoria_o_null>"}}.'
-        )
+        system_prompt = CATEGORIZE_SYSTEM_PROMPT
         user_payload = {
             "allowed_categories": categories,
             "transactions": transactions,
@@ -53,11 +52,7 @@ class OpenAICompatibleAIAdapter:
         }
 
     def advise_purchase(self, simulation_context: dict[str, Any]) -> str:
-        system_prompt = (
-            "Eres un asesor financiero personal conciso y objetivo. "
-            "Analiza los datos numéricos de la simulación de compra y responde en español "
-            "(máximo 3 frases) indicando si es recomendable hacerla ahora, diferirla o evitarla."
-        )
+        system_prompt = ADVISE_PURCHASE_SYSTEM_PROMPT
         response = self._client.chat.completions.create(
             model=self._model,
             temperature=0.2,
@@ -75,14 +70,7 @@ class OpenAICompatibleAIAdapter:
         tool_executor: Callable[[str, dict[str, Any]], dict[str, Any]],
     ) -> tuple[str, list[str]]:
         messages: list[dict[str, Any]] = [
-            {
-                "role": "system",
-                "content": (
-                    "Eres Kairos, un asistente de finanzas personales. "
-                    "Usa las herramientas disponibles para consultar datos reales del usuario antes de responder. "
-                    "Nunca inventes montos ni saldos. Responde en español de forma clara y directa."
-                ),
-            },
+            {"role": "system", "content": CHAT_SYSTEM_PROMPT},
             {"role": "user", "content": user_message},
         ]
         used_tools: list[str] = []
@@ -193,11 +181,18 @@ class MockAIAdapter:
 def get_ai_provider() -> AIProviderPort:
     provider = settings.ai_provider.lower()
     if provider == "foundry" and settings.azure_foundry_endpoint and settings.azure_foundry_api_key:
-        client = AzureOpenAI(
-            azure_endpoint=settings.azure_foundry_endpoint,
-            api_key=settings.azure_foundry_api_key,
-            api_version=settings.azure_foundry_api_version,
-        )
+        endpoint = settings.azure_foundry_endpoint.rstrip("/")
+        if endpoint.endswith("/openai/v1"):
+            client = OpenAI(
+                base_url=endpoint,
+                api_key=settings.azure_foundry_api_key,
+            )
+        else:
+            client = AzureOpenAI(
+                azure_endpoint=endpoint,
+                api_key=settings.azure_foundry_api_key,
+                api_version=settings.azure_foundry_api_version,
+            )
         return OpenAICompatibleAIAdapter(client=client, model=settings.azure_foundry_deployment)
 
     if provider == "ollama":
