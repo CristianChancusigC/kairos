@@ -14,11 +14,12 @@ import type {
 import { FinancialApiService } from '../../core/services/financial-api.service';
 import { PdfImportComponent } from './pdf-import.component';
 import { PlanningDashboardComponent } from './planning-dashboard.component';
+import { AiAssistantComponent } from './ai-assistant.component';
 
 @Component({
   selector: 'app-finance-workspace',
   standalone: true,
-  imports: [CommonModule, FormsModule, PdfImportComponent, PlanningDashboardComponent],
+  imports: [CommonModule, FormsModule, PdfImportComponent, PlanningDashboardComponent, AiAssistantComponent, AiAssistantComponent],
   template: `
     <div style="max-width: 960px; margin: 24px auto; font-family: system-ui, sans-serif;">
       <h2>Kairos — Núcleo Financiero</h2>
@@ -33,6 +34,8 @@ import { PlanningDashboardComponent } from './planning-dashboard.component';
 
       <app-planning-dashboard #dashboard [categories]="categories()" (changed)="loadAll()" />
 
+      <app-ai-assistant (categorized)="loadAll()" />
+        
       <app-pdf-import [accounts]="accounts()" [cards]="cards()" (imported)="loadAll()" />
 
       <!-- 1. BANCOS -->
