@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from src.adapters.inbound.http.health_router import router as health_router
 from src.adapters.inbound.http.routers.accounts import router as accounts_router
+from src.adapters.inbound.http.routers.ai import router as ai_router
 from src.adapters.inbound.http.routers.banks import router as banks_router
 from src.adapters.inbound.http.routers.budgets import router as budgets_router
 from src.adapters.inbound.http.routers.cards import router as cards_router
@@ -33,5 +34,6 @@ app.include_router(categories_router, prefix=settings.api_v1_prefix)
 app.include_router(transactions_router, prefix=settings.api_v1_prefix)
 app.include_router(statements_router, prefix=settings.api_v1_prefix)
 app.include_router(budgets_router, prefix=settings.api_v1_prefix)
+app.include_router(ai_router, prefix=settings.api_v1_prefix)
 app.include_router(goals_router, prefix=settings.api_v1_prefix)
 app.include_router(dashboard_router, prefix=settings.api_v1_prefix)
