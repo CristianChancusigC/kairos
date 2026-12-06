@@ -1,0 +1,32 @@
+@if (confirmService.request(); as req) {
+  <div
+    class="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+    (click)="confirmService.answer(false)"
+    (keydown.escape)="confirmService.answer(false)"
+  >
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      class="w-full max-w-sm rounded-2xl border border-line bg-surface p-5 shadow-xl"
+      (click)="$event.stopPropagation()"
+    >
+      <h2 class="text-base font-bold">{{ req.title }}</h2>
+      <p class="mt-2 text-sm text-muted">{{ req.message }}</p>
+      <div class="mt-5 flex justify-end gap-2">
+        <button type="button" class="btn" (click)="confirmService.answer(false)">
+          {{ req.cancelLabel ?? 'Cancelar' }}
+        </button>
+        <button
+          type="button"
+          class="btn"
+          [class.btn-danger]="req.destructive"
+          [class.btn-primary]="!req.destructive"
+          autofocus
+          (click)="confirmService.answer(true)"
+        >
+          {{ req.confirmLabel ?? 'Confirmar' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

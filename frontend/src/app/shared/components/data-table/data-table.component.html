@@ -1,0 +1,111 @@
+<div class="card !p-0 overflow-hidden">
+  <div class="flex flex-col gap-3 border-b border-line p-4">
+    <div class="flex flex-wrap items-end gap-3">
+      @if (searchText()) {
+        <div class="min-w-[180px] flex-1">
+          <label class="field-label" for="dt-search">Buscar</label>
+          <input
+            id="dt-search"
+            type="search"
+            class="field"
+            placeholder="Buscar..."
+            [ngModel]="query()"
+            (ngModelChange)="setQuery($event)"
+          />
+        </div>
+      }
+      @for (f of filters(); track f.key) {
+        <div class="min-w-[140px]">
+          <label class="field-label" [for]="'dt-f-' + f.key">{{ f.label }}</label>
+          <select
+            class="field"
+            [id]="'dt-f-' + f.key"
+            [ngModel]="filterValues()[f.key] ?? ''"
+            (ngModelChange)="setFilter(f.key, $event)"
+          >
+            <option value="">Todos</option>
+            @for (o of f.options; track o.value) {
+              <option [value]="o.value">{{ o.label }}</option>
+            }
+          </select>
+        </div>
+      }
+      @if (dateField()) {
+        <div>
+          <label class="field-label" for="dt-from">Desde</label>
+          <input id="dt-from" type="date" class="field" [ngModel]="dateFrom()" (ngModelChange)="setDate('from', $event)" />
+        </div>
+        <div>
+          <label class="field-label" for="dt-to">Hasta</label>
+          <input id="dt-to" type="date" class="field" [ngModel]="dateTo()" (ngModelChange)="setDate('to', $event)" />
+        </div>
+      }
+      <div class="ml-auto"><ng-content select="[table-actions]" /></div>
+    </div>
+  </div>
+
+  @if (loading()) {
+    <div class="p-4"><app-skeleton [rows]="5" [height]="40" /></div>
+  } @else if (filtered().length === 0) {
+    <div class="p-4">
+      <app-empty-state [title]="emptyTitle()" [description]="emptyDescription()" />
+    </div>
+  } @else {
+    <!-- Tabla (md+) -->
+    <div class="hidden overflow-x-auto md:block">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="border-b border-line text-xs uppercase tracking-wide text-muted">
+            @for (c of columns(); track c.key) {
+              <th class="px-4 py-3 font-semibold" [class]="c.align === 'right' ? 'text-right' : 'text-left'">{{ c.label }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of pageRows(); track $index) {
+            <tr class="border-b border-line/60 last:border-0 hover:bg-canvas/60">
+              @for (c of columns(); track c.key) {
+                <td class="px-4 py-3 align-middle" [class]="c.align === 'right' ? 'text-right' : ''">
+                  <ng-container *ngTemplateOutlet="cell(); context: { $implicit: row, key: c.key }" />
+                </td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Tarjetas (móvil) -->
+    <ul class="divide-y divide-line md:hidden">
+      @for (row of pageRows(); track $index) {
+        <li class="flex flex-col gap-2 p-4">
+          @for (c of columns(); track c.key) {
+            <div class="flex items-center justify-between gap-3 text-sm">
+              @if (!c.hideLabelOnCard) {
+                <span class="text-xs text-muted">{{ c.label }}</span>
+              }
+              <span class="min-w-0 text-right">
+                <ng-container *ngTemplateOutlet="cell(); context: { $implicit: row, key: c.key }" />
+              </span>
+            </div>
+          }
+        </li>
+      }
+    </ul>
+
+    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-xs text-muted">
+      <span class="money">{{ rangeStart() }}–{{ rangeEnd() }} de {{ filtered().length }} resultados</span>
+      <div class="flex items-center gap-2">
+        <label for="dt-size">Filas</label>
+        <select id="dt-size" class="field !w-auto !py-1" [ngModel]="pageSize()" (ngModelChange)="setPageSize($event)">
+          @for (s of pageSizes(); track s) {
+            <option [value]="s">{{ s }}</option>
+          }
+        </select>
+        <button type="button" class="btn !px-2.5 !py-1" [disabled]="currentPage() === 1" (click)="prev()">Anterior</button>
+        <span class="money">{{ currentPage() }} / {{ totalPages() }}</span>
+        <button type="button" class="btn !px-2.5 !py-1" [disabled]="currentPage() === totalPages()" (click)="next()">Siguiente</button>
+      </div>
+    </div>
+  }
+</div>

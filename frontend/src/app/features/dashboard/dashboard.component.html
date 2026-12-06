@@ -1,0 +1,116 @@
+<div class="flex flex-col gap-6">
+  <div class="flex flex-wrap items-end justify-between gap-3">
+    <p class="text-sm text-muted">Resumen financiero del mes seleccionado.</p>
+    <div>
+      <label class="field-label" for="dash-month">Mes</label>
+      <input id="dash-month" type="month" class="field" [ngModel]="store.selectedMonth()" (ngModelChange)="store.setMonth($event)" />
+    </div>
+  </div>
+
+  @if (summary(); as s) {
+    @if (s.alerts.length > 0) {
+      <div class="flex flex-col gap-2">
+        @for (alert of s.alerts; track $index) {
+          <div
+            class="rounded-xl border px-4 py-3 text-sm"
+            [class]="alert.severity === 'critical' ? 'border-loss/40 bg-loss/10 text-loss' : 'border-caution/40 bg-caution/10 text-caution'"
+            role="alert"
+          >
+            <strong>{{ alert.title }}:</strong> {{ alert.message }}
+          </div>
+        }
+      </div>
+    }
+
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <app-stat-card label="Saldo total en cuentas" [value]="money(s.total_accounts_balance)" />
+      <app-stat-card [label]="'Ingresos (' + s.month_year + ')'" [value]="money(s.monthly_income)" tone="income" />
+      <app-stat-card [label]="'Gastos (' + s.month_year + ')'" [value]="money(s.monthly_expenses)" tone="expense" />
+      <app-stat-card label="Flujo neto" [value]="money(s.net_cash_flow)" [tone]="net() >= 0 ? 'income' : 'expense'" />
+      <app-stat-card
+        label="Proyección cierre de mes"
+        [value]="money(s.projected_monthly_expenses)"
+        tone="warning"
+        [hint]="'Día ' + s.days_elapsed + ' de ' + s.days_in_month"
+      />
+    </div>
+
+    <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <section class="card">
+        <h2 class="mb-4 text-base font-bold">Gastos por categoría</h2>
+        @if (s.expenses_by_category.length === 0) {
+          <app-empty-state title="Sin gastos este mes" description="Registra movimientos para ver la distribución." />
+        } @else {
+          <ul class="flex flex-col gap-4">
+            @for (item of s.expenses_by_category; track item.category_id ?? 'uncat') {
+              <li>
+                <div class="flex items-baseline justify-between gap-2 text-sm">
+                  <span class="font-semibold">{{ item.category_name }}</span>
+                  <span class="money text-muted">{{ money(item.spent_amount) }} · {{ item.percentage_of_expenses }}%</span>
+                </div>
+                <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-line">
+                  <div class="h-full rounded-full" [class]="item.category_id ? 'bg-brand' : 'bg-muted'" [style.width.%]="barWidth(item.percentage_of_expenses)"></div>
+                </div>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+
+      <section class="card">
+        <div class="mb-4 flex items-center justify-between">
+          <h2 class="text-base font-bold">Presupuestos</h2>
+          <a routerLink="/presupuestos" class="text-xs font-semibold text-brand hover:underline">Gestionar</a>
+        </div>
+        @if (s.budgets.length === 0) {
+          <app-empty-state title="Sin presupuestos" description="Define límites mensuales por categoría." />
+        } @else {
+          <ul class="flex flex-col gap-4">
+            @for (b of s.budgets; track b.budget_id) {
+              <li>
+                <div class="flex items-baseline justify-between gap-2 text-sm">
+                  <span class="font-semibold">{{ b.category_name }}</span>
+                  <span class="money text-muted">{{ money(b.spent_amount) }} / {{ money(b.limit_amount) }}</span>
+                </div>
+                <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-line">
+                  <div class="h-full rounded-full" [class]="budgetColor(b.status)" [style.width.%]="barWidth(b.percentage_used)"></div>
+                </div>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="mb-4 flex items-center justify-between">
+        <h2 class="text-base font-bold">Metas financieras</h2>
+        <a routerLink="/metas" class="text-xs font-semibold text-brand hover:underline">Gestionar</a>
+      </div>
+      @if (s.goals.length === 0) {
+        <app-empty-state title="Sin metas" description="Crea una meta para empezar a ahorrar con propósito." />
+      } @else {
+        <ul class="grid grid-cols-1 gap-4 md:grid-cols-2">
+          @for (g of s.goals; track g.goal_id) {
+            <li>
+              <div class="flex items-baseline justify-between gap-2 text-sm">
+                <span class="font-semibold">{{ g.name }}</span>
+                <span class="money text-muted">{{ money(g.current_amount) }} / {{ money(g.target_amount) }}</span>
+              </div>
+              <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-line">
+                <div class="h-full rounded-full bg-brand" [style.width.%]="barWidth(g.percentage_completed)"></div>
+              </div>
+            </li>
+          }
+        </ul>
+      }
+    </section>
+  } @else {
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      @for (_ of [1, 2, 3, 4, 5]; track $index) {
+        <app-skeleton [rows]="1" [height]="96" />
+      }
+    </div>
+    <app-skeleton [rows]="2" [height]="200" />
+  }
+</div>
