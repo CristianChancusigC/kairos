@@ -1,0 +1,120 @@
+<div class="grid grid-cols-1 gap-6 xl:grid-cols-5">
+  <!-- Chat -->
+  <section class="card flex flex-col xl:col-span-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="flex items-center gap-2 text-base font-bold">
+        <span class="rounded-full bg-assistant/15 px-2 py-0.5 text-[11px] font-bold text-assistant">IA</span>
+        Chat financiero
+      </h2>
+      @if (remainingToday() !== null) {
+        <span class="money rounded-full bg-assistant/10 px-2.5 py-1 text-xs text-assistant">
+          Consultas restantes hoy: {{ remainingToday() }}@if (dailyLimit() !== null) { / {{ dailyLimit() }} }
+        </span>
+      }
+    </div>
+
+    <div class="mt-4 flex h-[360px] flex-col gap-3 overflow-y-auto rounded-xl border border-line bg-canvas p-3" aria-live="polite">
+      @if (messages().length === 0) {
+        <p class="m-auto max-w-xs text-center text-sm text-muted">Pregunta sobre tus saldos, gastos del mes, presupuestos o metas.</p>
+      } @else {
+        @for (m of messages(); track $index) {
+          <div class="flex" [class.justify-end]="m.role === 'user'">
+            <div
+              class="max-w-[85%] whitespace-pre-wrap rounded-2xl px-3.5 py-2 text-sm"
+              [class]="m.role === 'user' ? 'bg-assistant text-white' : 'border border-line bg-surface'"
+            >
+              {{ m.text }}
+              @if (m.tools && m.tools.length > 0) {
+                <div class="mt-1 text-[11px] text-muted">Herramientas: {{ m.tools.join(', ') }}</div>
+              }
+            </div>
+          </div>
+        }
+        @if (chatting()) {
+          <div class="flex"><div class="animate-pulse rounded-2xl border border-line bg-surface px-3.5 py-2 text-sm text-muted">Kairos está pensando…</div></div>
+        }
+      }
+    </div>
+
+    <form class="mt-3 flex gap-2" (ngSubmit)="sendMessage()">
+      <div class="flex-1">
+        <input
+          class="field"
+          [(ngModel)]="chatInput"
+          name="chatInput"
+          [attr.maxlength]="maxChars"
+          [disabled]="chatting() || isQuotaExceeded()"
+          placeholder="Ej: ¿Cómo van mis gastos y metas este mes?"
+          aria-label="Mensaje para el asistente"
+        />
+        <div class="money mt-1 text-right text-[11px] text-muted">{{ chatInput.length }} / {{ maxChars }}</div>
+      </div>
+      <button type="submit" class="btn btn-ai self-start" [disabled]="chatting() || isQuotaExceeded() || !chatInput.trim()">
+        {{ chatting() ? 'Consultando...' : 'Enviar' }}
+      </button>
+    </form>
+  </section>
+
+  <div class="flex flex-col gap-6 xl:col-span-2">
+    <!-- Simulador -->
+    <section class="card">
+      <h2 class="flex items-center gap-2 text-base font-bold">
+        <span class="rounded-full bg-assistant/15 px-2 py-0.5 text-[11px] font-bold text-assistant">IA</span>
+        Simulador de compras
+      </h2>
+      <form class="mt-4 grid grid-cols-2 gap-3" (ngSubmit)="runSimulation()">
+        <div class="col-span-2">
+          <label class="field-label" for="sim-item">Artículo</label>
+          <input id="sim-item" class="field" [(ngModel)]="simItem" name="simItem" placeholder="Ej: Laptop, Celular" required />
+        </div>
+        <div>
+          <label class="field-label" for="sim-amount">Monto ($)</label>
+          <input id="sim-amount" type="number" step="0.01" class="field money" [(ngModel)]="simAmount" name="simAmount" required />
+        </div>
+        <div>
+          <label class="field-label" for="sim-inst">Cuotas</label>
+          <input id="sim-inst" type="number" min="1" max="36" class="field money" [(ngModel)]="simInstallments" name="simInstallments" required />
+        </div>
+        <div class="col-span-2">
+          <label class="field-label" for="sim-month">Mes de referencia (opcional)</label>
+          <input id="sim-month" type="month" class="field" [(ngModel)]="simMonth" name="simMonth" />
+        </div>
+        <button type="submit" class="btn btn-ai col-span-2" [disabled]="simulating()">
+          {{ simulating() ? 'Simulando...' : 'Simular' }}
+        </button>
+      </form>
+
+      @if (simResult(); as sim) {
+        <div class="mt-4 rounded-xl border p-3 text-sm" [class]="riskClass(sim.risk_level)">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <strong>{{ sim.item_name }} · {{ money(sim.total_amount) }} en {{ sim.installments }} cuota(s)</strong>
+            <span class="text-xs font-bold uppercase">Riesgo {{ riskLabel(sim.risk_level) }}</span>
+          </div>
+          <dl class="money mt-2 grid grid-cols-1 gap-1 text-xs sm:grid-cols-3">
+            <div><dt class="text-muted">Impacto mensual</dt><dd class="font-bold">{{ money(sim.monthly_impact) }}</dd></div>
+            <div><dt class="text-muted">Saldo tras 1ra cuota</dt><dd class="font-bold">{{ money(sim.balance_after_first_payment) }}</dd></div>
+            <div><dt class="text-muted">Flujo proyectado</dt><dd class="font-bold">{{ money(sim.projected_net_cash_flow) }}</dd></div>
+          </dl>
+          <p class="mt-2">{{ sim.recommendation }}</p>
+        </div>
+      }
+    </section>
+
+    <!-- Auto-categorizar -->
+    <section class="card">
+      <h2 class="flex items-center gap-2 text-base font-bold">
+        <span class="rounded-full bg-assistant/15 px-2 py-0.5 text-[11px] font-bold text-assistant">IA</span>
+        Auto-categorización
+      </h2>
+      <p class="mt-1 text-sm text-muted">Clasifica automáticamente tus movimientos sin categoría.</p>
+      <button type="button" class="btn btn-ai mt-4" (click)="runAutoCategorize()" [disabled]="categorizing()">
+        {{ categorizing() ? 'Clasificando...' : 'Auto-categorizar movimientos' }}
+      </button>
+      @if (catResult(); as res) {
+        <p class="money mt-3 rounded-xl bg-assistant/10 p-3 text-sm">
+          Procesados: <strong>{{ res.processed }}</strong> · Categorizados: <strong>{{ res.categorized }}</strong> · Sin categoría: <strong>{{ res.uncategorized }}</strong>
+        </p>
+      }
+    </section>
+  </div>
+</div>

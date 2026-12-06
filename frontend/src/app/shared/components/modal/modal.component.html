@@ -1,0 +1,31 @@
+@if (open()) {
+  <div
+    class="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+    (click)="close()"
+    (keydown.escape)="close()"
+  >
+    <div
+      #panel
+      tabindex="-1"
+      role="dialog"
+      aria-modal="true"
+      [attr.aria-label]="title()"
+      class="flex max-h-[92vh] w-full flex-col rounded-t-2xl border border-line bg-surface shadow-xl outline-none sm:rounded-2xl"
+      [class]="widthClass()"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
+        <h2 class="text-base font-bold">{{ title() }}</h2>
+        <button type="button" class="btn btn-ghost !p-1.5" aria-label="Cerrar" (click)="close()">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18" stroke-linecap="round" /></svg>
+        </button>
+      </header>
+      <div class="overflow-y-auto px-5 py-4">
+        <ng-content />
+      </div>
+      <footer class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3">
+        <ng-content select="[modal-footer]" />
+      </footer>
+    </div>
+  </div>
+}
