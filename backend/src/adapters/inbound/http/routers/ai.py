@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from src.adapters.outbound.ai.rate_limiter import consume_ai_quota
 from src.adapters.inbound.http.auth import get_current_user
 from src.adapters.outbound.ai.provider_adapter import get_ai_provider
 from src.adapters.outbound.persistence.db import get_db
@@ -25,6 +26,7 @@ from src.adapters.outbound.persistence.models.transactions import (
     TransactionModel,
 )
 from src.ports.ai_provider import AIProviderPort
+from src.config import settings
 
 router = APIRouter(prefix="/ai", tags=["AI"])
 
@@ -124,6 +126,8 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     reply: str
     tools_used: list[str]
+    remaining_today: int | None = None
+    daily_limit: int | None = None
 
 
 def _compute_monthly_snapshot(
@@ -226,6 +230,16 @@ def chat_assistant(
     db: Annotated[Session, Depends(get_db)],
     ai_provider: Annotated[AIProviderPort, Depends(get_ai_provider)],
 ) -> ChatResponse:
+    # 1. Validar longitud antes de descontar cuota
+    if len(payload.message.strip()) > settings.ai_chat_max_chars:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"El mensaje excede el máximo de {settings.ai_chat_max_chars} caracteres.",
+        )
+
+    # 2. Validar y descontar 1 petición de la cuota diaria
+    quota = consume_ai_quota(db, str(current_user.id))
+    
     tools = [
         {
             "type": "function",
@@ -295,4 +309,9 @@ def chat_assistant(
         tools=tools,
         tool_executor=execute_tool,
     )
-    return ChatResponse(reply=reply, tools_used=tools_used)
+    return ChatResponse(
+        reply=reply,
+        tools_used=tools_used,
+        remaining_today=quota["remaining"],
+        daily_limit=quota["limit"],
+    )

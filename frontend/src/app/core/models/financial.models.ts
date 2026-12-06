@@ -200,4 +200,6 @@ export interface PurchaseSimulationResponse {
 export interface ChatResponse {
   reply: string;
   tools_used: string[];
+  remaining_today?: number | null;
+  daily_limit?: number | null;
 }
