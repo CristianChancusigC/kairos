@@ -40,6 +40,7 @@ class OpenAICompatibleAIAdapter:
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
             ],
+            max_tokens=settings.ai_max_output_tokens,
         )
 
         raw = response.choices[0].message.content or "{}"
@@ -60,6 +61,7 @@ class OpenAICompatibleAIAdapter:
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": json.dumps(simulation_context, ensure_ascii=False)},
             ],
+            max_tokens=settings.ai_max_output_tokens,
         )
         return (response.choices[0].message.content or "").strip()
 
@@ -82,6 +84,7 @@ class OpenAICompatibleAIAdapter:
                 messages=messages,
                 tools=tools,
                 tool_choice="auto",
+                max_tokens=settings.ai_max_output_tokens,
             )
             msg = response.choices[0].message
             if not msg.tool_calls:
@@ -105,6 +108,7 @@ class OpenAICompatibleAIAdapter:
             model=self._model,
             temperature=0.2,
             messages=messages,
+            max_tokens=settings.ai_max_output_tokens,
         )
         return (final_resp.choices[0].message.content or "").strip(), used_tools
 

@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434/v1"
     ollama_model: str = "qwen2.5-coder"
 
+    # AI rate limiting settings
+    ai_rate_limit_enabled: bool = True
+    ai_daily_limit: int = 5
+    ai_chat_max_chars: int = 500
+    ai_max_output_tokens: int = 500
+
     @property
     def entra_jwks_url(self) -> str:
         return (

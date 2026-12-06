@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, inject, output, signal } from '@angular/core';
+import { Component, computed, inject, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import type {
@@ -20,8 +20,20 @@ interface ChatMessage {
   imports: [CommonModule, FormsModule],
   template: `
     <section style="border:1px solid #e5e7eb; padding:16px; border-radius:8px; margin-bottom:20px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+      <div
+        style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;"
+      >
         <h3 style="margin:0;">Asistente IA (Kairos)</h3>
+        @if (remainingToday() !== null) {
+          <span
+            style="font-size:12px; color:#4b5563; background:#f3f4f6; padding:2px 8px; border-radius:999px;"
+          >
+            Consultas restantes hoy: {{ remainingToday() }}
+            @if (dailyLimit() !== null) {
+              / {{ dailyLimit() }}
+            }
+          </span>
+        }
         <button type="button" (click)="runAutoCategorize()" [disabled]="categorizing()">
           {{ categorizing() ? 'Clasificando...' : 'Auto-categorizar movimientos' }}
         </button>
@@ -32,17 +44,22 @@ interface ChatMessage {
       }
 
       @if (catResult(); as res) {
-        <p style="font-size:13px; color:#15803d; background:#f0fdf4; padding:8px; border-radius:6px; margin-top:10px;">
-          Procesados: <strong>{{ res.processed }}</strong> |
-          Categorizados: <strong>{{ res.categorized }}</strong> |
-          Sin categoría: <strong>{{ res.uncategorized }}</strong>
+        <p
+          style="font-size:13px; color:#15803d; background:#f0fdf4; padding:8px; border-radius:6px; margin-top:10px;"
+        >
+          Procesados: <strong>{{ res.processed }}</strong> | Categorizados:
+          <strong>{{ res.categorized }}</strong> | Sin categoría:
+          <strong>{{ res.uncategorized }}</strong>
         </p>
       }
 
       <!-- SIMULADOR DE COMPRAS -->
       <div style="margin-top:16px; border-top:1px solid #e5e7eb; padding-top:12px;">
         <h4 style="margin:0 0 10px 0;">Simulador de Compras</h4>
-        <form (ngSubmit)="runSimulation()" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <form
+          (ngSubmit)="runSimulation()"
+          style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;"
+        >
           <input [(ngModel)]="simItem" name="simItem" placeholder="Ej: Laptop, Celular" required />
           <input
             type="number"
@@ -93,16 +110,19 @@ interface ChatMessage {
             "
           >
             <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
-              <strong>{{ sim.item_name }} (\${{ sim.total_amount }} en {{ sim.installments }} cuota(s))</strong>
+              <strong
+                >{{ sim.item_name }} (\${{ sim.total_amount }} en
+                {{ sim.installments }} cuota(s))</strong
+              >
               <span>
                 Riesgo:
                 <strong style="text-transform:uppercase;">{{ sim.risk_level }}</strong>
               </span>
             </div>
             <p style="margin:6px 0;">
-              Impacto mensual: <strong>\${{ sim.monthly_impact }}</strong> |
-              Saldo tras 1ra cuota: <strong>\${{ sim.balance_after_first_payment }}</strong> |
-              Flujo proyectado: <strong>\${{ sim.projected_net_cash_flow }}</strong>
+              Impacto mensual: <strong>\${{ sim.monthly_impact }}</strong> | Saldo tras 1ra cuota:
+              <strong>\${{ sim.balance_after_first_payment }}</strong> | Flujo proyectado:
+              <strong>\${{ sim.projected_net_cash_flow }}</strong>
             </p>
             <p style="margin:6px 0 0 0;">{{ sim.recommendation }}</p>
           </div>
@@ -138,13 +158,18 @@ interface ChatMessage {
           <input
             [(ngModel)]="chatInput"
             name="chatInput"
+            [attr.maxlength]="maxChars"
+            [disabled]="chatting() || isQuotaExceeded()"
             placeholder="Ej: ¿Cómo van mis gastos y metas este mes?"
             style="flex:1;"
             required
           />
-          <button type="submit" [disabled]="chatting()">
+          <button type="submit" [disabled]="chatting() || isQuotaExceeded() || !chatInput.trim()">
             {{ chatting() ? 'Consultando...' : 'Enviar' }}
           </button>
+          <div style="font-size:11px; color:#6b7280; text-align:right; margin-top:4px;">
+            {{ chatInput.length }} / {{ maxChars }}
+          </div>
         </form>
       </div>
     </section>
@@ -156,6 +181,10 @@ export class AiAssistantComponent {
   readonly categorized = output<void>();
 
   readonly errorMsg = signal<string | null>(null);
+  readonly maxChars = 500;
+  readonly remainingToday = signal<number | null>(null);
+  readonly dailyLimit = signal<number | null>(null);
+  readonly isQuotaExceeded = computed(() => this.remainingToday() === 0);
   readonly categorizing = signal(false);
   readonly catResult = signal<AutoCategorizeResponse | null>(null);
 
@@ -214,7 +243,7 @@ export class AiAssistantComponent {
 
   sendMessage(): void {
     const text = this.chatInput.trim();
-    if (!text) return;
+    if (!text || text.length > this.maxChars || this.isQuotaExceeded()) return;
 
     this.errorMsg.set(null);
     this.messages.update((list) => [...list, { role: 'user', text }]);
@@ -227,9 +256,18 @@ export class AiAssistantComponent {
           ...list,
           { role: 'assistant', text: res.reply, tools: res.tools_used },
         ]);
+        if (res.remaining_today !== undefined) {
+          this.remainingToday.set(res.remaining_today);
+        }
+        if (res.daily_limit !== undefined) {
+          this.dailyLimit.set(res.daily_limit);
+        }
         this.chatting.set(false);
       },
       error: (err) => {
+        if (err?.status === 429) {
+          this.remainingToday.set(0);
+        }
         this.errorMsg.set(err?.error?.detail ?? 'Error al consultar al asistente');
         this.chatting.set(false);
       },
