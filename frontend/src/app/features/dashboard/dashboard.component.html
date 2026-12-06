@@ -35,74 +35,86 @@
       />
     </div>
 
-    <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+    <!-- Evolución -->
+    <section class="card">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-bold">Ingresos vs. gastos</h2>
+          <p class="text-xs text-muted">Evolución en el tiempo</p>
+        </div>
+        <div class="inline-flex rounded-xl border border-line bg-canvas p-0.5" role="group" aria-label="Periodo">
+          @for (p of periods; track p.value) {
+            <button
+              type="button"
+              class="rounded-lg px-3 py-1 text-xs font-semibold transition"
+              [class]="period() === p.value ? 'bg-brand text-on-color' : 'text-muted hover:text-fg'"
+              [attr.aria-pressed]="period() === p.value"
+              (click)="period.set(p.value)"
+            >{{ p.label }}</button>
+          }
+        </div>
+      </div>
+      @if (store.loading() && store.transactions().length === 0) {
+        <app-skeleton [rows]="1" [height]="288" />
+      } @else if (!evolution().hasData) {
+        <app-empty-state title="Sin movimientos en este periodo" description="Registra ingresos o gastos, o elige un periodo más amplio." />
+      } @else {
+        <div class="mb-3 flex gap-4 text-xs text-muted">
+          <span class="flex items-center gap-1.5"><i class="h-2.5 w-2.5 rounded-full bg-gain"></i>Ingresos</span>
+          <span class="flex items-center gap-1.5"><i class="h-2.5 w-2.5 rounded-full bg-loss"></i>Gastos</span>
+        </div>
+        <div class="h-64 sm:h-72">
+          <app-line-chart [labels]="evolution().labels" [series]="evolutionSeries()" ariaLabel="Ingresos contra gastos en el tiempo" />
+        </div>
+      }
+    </section>
+
+    <div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
+      <!-- Dona -->
       <section class="card">
         <h2 class="mb-4 text-base font-bold">Gastos por categoría</h2>
         @if (s.expenses_by_category.length === 0) {
           <app-empty-state title="Sin gastos este mes" description="Registra movimientos para ver la distribución." />
         } @else {
-          <ul class="flex flex-col gap-4">
-            @for (item of s.expenses_by_category; track item.category_id ?? 'uncat') {
-              <li>
-                <div class="flex items-baseline justify-between gap-2 text-sm">
-                  <span class="font-semibold">{{ item.category_name }}</span>
-                  <span class="money text-muted">{{ money(item.spent_amount) }} · {{ item.percentage_of_expenses }}%</span>
-                </div>
-                <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-line">
-                  <div class="h-full rounded-full" [class]="item.category_id ? 'bg-brand' : 'bg-muted'" [style.width.%]="barWidth(item.percentage_of_expenses)"></div>
-                </div>
-              </li>
-            }
-          </ul>
+          <app-doughnut-chart [labels]="categoryLabels()" [values]="categoryValues()" centerLabel="Total gastado" ariaLabel="Distribución de gastos por categoría" />
         }
       </section>
 
+      <!-- Presupuestos -->
       <section class="card">
         <div class="mb-4 flex items-center justify-between">
-          <h2 class="text-base font-bold">Presupuestos</h2>
+          <div>
+            <h2 class="text-base font-bold">Presupuesto vs. gasto real</h2>
+            <p class="flex flex-wrap gap-x-3 text-xs text-muted">
+              <span class="flex items-center gap-1"><i class="h-2 w-2 rounded-full bg-brand"></i>Normal</span>
+              <span class="flex items-center gap-1"><i class="h-2 w-2 rounded-full bg-caution"></i>&gt; 80%</span>
+              <span class="flex items-center gap-1"><i class="h-2 w-2 rounded-full bg-loss"></i>Excedido</span>
+            </p>
+          </div>
           <a routerLink="/presupuestos" class="text-xs font-semibold text-brand hover:underline">Gestionar</a>
         </div>
         @if (s.budgets.length === 0) {
           <app-empty-state title="Sin presupuestos" description="Define límites mensuales por categoría." />
         } @else {
-          <ul class="flex flex-col gap-4">
-            @for (b of s.budgets; track b.budget_id) {
-              <li>
-                <div class="flex items-baseline justify-between gap-2 text-sm">
-                  <span class="font-semibold">{{ b.category_name }}</span>
-                  <span class="money text-muted">{{ money(b.spent_amount) }} / {{ money(b.limit_amount) }}</span>
-                </div>
-                <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-line">
-                  <div class="h-full rounded-full" [class]="budgetColor(b.status)" [style.width.%]="barWidth(b.percentage_used)"></div>
-                </div>
-              </li>
-            }
-          </ul>
+          <div [style.height.px]="budgetHeight()">
+            <app-bar-chart [labels]="budgetLabels()" [series]="budgetSeries()" [horizontal]="true" ariaLabel="Presupuesto contra gasto real por categoría" />
+          </div>
         }
       </section>
     </div>
 
+    <!-- Metas -->
     <section class="card">
       <div class="mb-4 flex items-center justify-between">
-        <h2 class="text-base font-bold">Metas financieras</h2>
+        <h2 class="text-base font-bold">Progreso de metas</h2>
         <a routerLink="/metas" class="text-xs font-semibold text-brand hover:underline">Gestionar</a>
       </div>
       @if (s.goals.length === 0) {
         <app-empty-state title="Sin metas" description="Crea una meta para empezar a ahorrar con propósito." />
       } @else {
-        <ul class="grid grid-cols-1 gap-4 md:grid-cols-2">
-          @for (g of s.goals; track g.goal_id) {
-            <li>
-              <div class="flex items-baseline justify-between gap-2 text-sm">
-                <span class="font-semibold">{{ g.name }}</span>
-                <span class="money text-muted">{{ money(g.current_amount) }} / {{ money(g.target_amount) }}</span>
-              </div>
-              <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-line">
-                <div class="h-full rounded-full bg-brand" [style.width.%]="barWidth(g.percentage_completed)"></div>
-              </div>
-            </li>
-          }
-        </ul>
+        <div [style.height.px]="goalHeight()">
+          <app-bar-chart [labels]="goalLabels()" [series]="goalSeries()" [horizontal]="true" format="percent" [max]="100" ariaLabel="Avance de metas financieras" />
+        </div>
       }
     </section>
   } @else {
@@ -111,6 +123,10 @@
         <app-skeleton [rows]="1" [height]="96" />
       }
     </div>
-    <app-skeleton [rows]="2" [height]="200" />
+    <app-skeleton [rows]="1" [height]="320" />
+    <div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
+      <app-skeleton [rows]="1" [height]="280" />
+      <app-skeleton [rows]="1" [height]="280" />
+    </div>
   }
 </div>

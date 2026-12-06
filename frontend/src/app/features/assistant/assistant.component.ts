@@ -5,6 +5,7 @@ import { FinancialApiService } from '../../core/services/financial-api.service';
 import { FinanceStore } from '../../core/state/finance.store';
 import { ToastService } from '../../core/ui/toast.service';
 import { errorDetail, formatMoney } from '../../core/utils/format';
+import { BarChartComponent, BarSeries } from '../../shared/components/charts/bar-chart.component';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
@@ -14,7 +15,7 @@ interface ChatMessage {
 
 @Component({
   selector: 'app-assistant',
-  imports: [FormsModule],
+  imports: [FormsModule, BarChartComponent],
   templateUrl: './assistant.component.html',
 })
 export class AssistantComponent {
@@ -36,6 +37,21 @@ export class AssistantComponent {
   simMonth = '';
   readonly simulating = signal(false);
   readonly simResult = signal<PurchaseSimulationResponse | null>(null);
+  readonly simLabels = ['Saldo', 'Flujo neto mensual'];
+  readonly simSeries = computed<BarSeries[]>(() => {
+    const s = this.simResult();
+    if (!s) return [];
+    return [
+      { label: 'Actual', data: [Number(s.current_total_balance), Number(s.current_net_cash_flow)], color: 'primary' },
+      {
+        label: 'Proyectado',
+        data: [Number(s.balance_after_first_payment), Number(s.projected_net_cash_flow)],
+        color: 'ai',
+        dashed: true,
+        soft: true,
+      },
+    ];
+  });
 
   chatInput = '';
   readonly chatting = signal(false);
