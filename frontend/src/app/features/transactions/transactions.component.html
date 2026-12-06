@@ -1,0 +1,92 @@
+<div class="flex flex-col gap-4">
+  <app-data-table
+    [rows]="store.transactions()"
+    [columns]="columns"
+    [filters]="filters()"
+    [searchText]="searchText"
+    [dateField]="dateField"
+    [loading]="store.loading() && store.transactions().length === 0"
+    emptyTitle="Sin movimientos"
+    emptyDescription="No hay movimientos que coincidan. Registra uno o ajusta los filtros."
+  >
+    <button table-actions type="button" class="btn btn-primary" (click)="dialogOpen.set(true)">+ Movimiento</button>
+
+    <ng-template #cell let-tx let-key="key">
+      @switch (key) {
+        @case ('date') {
+          <span class="money whitespace-nowrap">{{ tx.transaction_date }}</span>
+        }
+        @case ('origin') {
+          <span class="text-xs text-muted">{{ origin(tx) }}</span>
+        }
+        @case ('description') {
+          <span class="font-medium">{{ tx.description }}</span>
+        }
+        @case ('category') {
+          <select
+            class="field !w-auto max-w-[170px] !py-1"
+            [ngModel]="tx.category_id ?? ''"
+            (ngModelChange)="assignCategory(tx.id, $event)"
+            [attr.aria-label]="'Categoría de ' + tx.description"
+          >
+            <option value="">Sin categoría</option>
+            @for (cat of store.categories(); track cat.id) {
+              <option [value]="cat.id">{{ cat.name }}</option>
+            }
+          </select>
+        }
+        @case ('type') {
+          <span
+            class="rounded-full px-2 py-0.5 text-[11px] font-semibold"
+            [class]="isIncome(tx) ? 'bg-gain/15 text-gain' : 'bg-loss/15 text-loss'"
+          >{{ typeLabel(tx) }}</span>
+        }
+        @case ('amount') {
+          <strong class="money whitespace-nowrap" [class]="isIncome(tx) ? 'text-gain' : 'text-loss'">
+            {{ isIncome(tx) ? '+' : '−' }}{{ money(tx.amount) }}
+          </strong>
+        }
+        @case ('actions') {
+          <button type="button" class="btn btn-ghost !px-2 !py-1 text-loss" (click)="remove(tx)">Eliminar</button>
+        }
+      }
+    </ng-template>
+  </app-data-table>
+</div>
+
+<app-modal [open]="dialogOpen()" title="Registrar movimiento" (closed)="dialogOpen.set(false)">
+  <form id="tx-form" class="grid grid-cols-1 gap-3 sm:grid-cols-2" (ngSubmit)="add()">
+    <div class="sm:col-span-2">
+      <label class="field-label" for="tx-account">Cuenta</label>
+      <select id="tx-account" class="field" [(ngModel)]="txAccountId" name="txAccountId" required>
+        <option value="">Selecciona cuenta...</option>
+        @for (acc of store.accounts(); track acc.id) {
+          <option [value]="acc.id">{{ acc.name }} ({{ money(acc.current_balance) }})</option>
+        }
+      </select>
+    </div>
+    <div>
+      <label class="field-label" for="tx-type">Tipo</label>
+      <select id="tx-type" class="field" [(ngModel)]="txType" name="txType">
+        <option value="expense">Gasto</option>
+        <option value="income">Ingreso</option>
+      </select>
+    </div>
+    <div>
+      <label class="field-label" for="tx-date">Fecha</label>
+      <input id="tx-date" type="date" class="field" [(ngModel)]="txDate" name="txDate" required />
+    </div>
+    <div>
+      <label class="field-label" for="tx-desc">Descripción</label>
+      <input id="tx-desc" class="field" [(ngModel)]="txDesc" name="txDesc" required />
+    </div>
+    <div>
+      <label class="field-label" for="tx-amount">Monto</label>
+      <input id="tx-amount" type="number" step="0.01" class="field money" [(ngModel)]="txAmount" name="txAmount" required />
+    </div>
+  </form>
+  <div modal-footer class="contents">
+    <button type="button" class="btn" (click)="dialogOpen.set(false)">Cancelar</button>
+    <button type="submit" form="tx-form" class="btn btn-primary" [disabled]="saving()">Registrar</button>
+  </div>
+</app-modal>

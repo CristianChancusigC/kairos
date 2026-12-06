@@ -1,0 +1,57 @@
+@import 'tailwindcss';
+@import './styles/theme.css';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border-subtle);
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  .field {
+    @apply w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg outline-none transition placeholder:text-muted focus:border-brand focus:ring-2 focus:ring-brand/30 disabled:opacity-60;
+  }
+  .field-label {
+    @apply mb-1 block text-xs font-medium text-muted;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm font-semibold text-fg transition hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply border-transparent bg-brand text-on-color hover:bg-brand/90;
+  }
+  .btn-ai {
+    @apply border-transparent bg-assistant text-white hover:bg-assistant/90;
+  }
+  .btn-danger {
+    @apply border-transparent bg-loss text-white hover:bg-loss/90;
+  }
+  .btn-ghost {
+    @apply border-transparent bg-transparent hover:bg-canvas;
+  }
+  .card {
+    @apply rounded-2xl border border-line bg-surface p-4 sm:p-5;
+  }
+  .money {
+    @apply tabular-nums;
+  }
+}

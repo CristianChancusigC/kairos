@@ -1,0 +1,90 @@
+<div class="flex flex-col gap-6">
+  <section class="card">
+    <h2 class="text-base font-bold">Importar estado de cuenta (PDF local)</h2>
+    <p class="mt-1 text-sm text-muted">
+      El PDF se procesa y anonimiza localmente en tu navegador. Nunca se sube el archivo original.
+    </p>
+
+    <label
+      for="pdf-file"
+      class="mt-4 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-line px-6 py-10 text-center transition hover:border-brand hover:bg-canvas"
+    >
+      <svg class="h-8 w-8 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v4h16v-4" /></svg>
+      <span class="text-sm font-semibold">Selecciona un PDF</span>
+      <span class="text-xs text-muted">Estados de cuenta compatibles: Pichincha y Titanium Visa</span>
+    </label>
+    <input id="pdf-file" class="sr-only" type="file" accept="application/pdf" (change)="onFileSelected($event)" />
+
+    @if (loading()) {
+      <p class="mt-4 animate-pulse text-sm text-muted">Procesando PDF localmente...</p>
+    }
+  </section>
+
+  @if (parsed(); as data) {
+    <section class="card flex flex-col gap-4">
+      <dl class="grid grid-cols-2 gap-3 text-sm md:grid-cols-5">
+        <div><dt class="text-xs text-muted">Archivo</dt><dd class="truncate font-medium">{{ fileName() }}</dd></div>
+        <div><dt class="text-xs text-muted">Plantilla</dt><dd class="font-medium">{{ data.parserName }}</dd></div>
+        <div><dt class="text-xs text-muted">Período</dt><dd class="font-medium">{{ data.statementPeriod }}</dd></div>
+        <div><dt class="text-xs text-muted">Movimientos</dt><dd class="money font-medium">{{ data.transactions.length }}</dd></div>
+        <div><dt class="text-xs text-muted">Hash</dt><dd><code class="text-xs">{{ data.fileHash.slice(0, 12) }}...</code></dd></div>
+      </dl>
+
+      @if (data.transactions.length > 0) {
+        <div class="flex flex-wrap items-end gap-3">
+          <div class="min-w-[220px] flex-1">
+            <label class="field-label" for="import-target">Destino</label>
+            <select id="import-target" class="field" [(ngModel)]="selectedTarget">
+              <option value="">Selecciona cuenta o tarjeta...</option>
+              <optgroup label="Cuentas">
+                @for (acc of store.accounts(); track acc.id) {
+                  <option [value]="'account:' + acc.id">{{ acc.name }} ({{ acc.masked_number }})</option>
+                }
+              </optgroup>
+              <optgroup label="Tarjetas">
+                @for (card of store.cards(); track card.id) {
+                  <option [value]="'card:' + card.id">{{ card.name }} ({{ card.masked_number }})</option>
+                }
+              </optgroup>
+            </select>
+          </div>
+          <button type="button" class="btn btn-primary" (click)="confirmImport()" [disabled]="saving() || !selectedTarget">
+            {{ saving() ? 'Importando...' : 'Confirmar e importar seleccionados' }}
+          </button>
+        </div>
+
+        <div class="overflow-x-auto rounded-xl border border-line">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="border-b border-line text-left text-xs uppercase tracking-wide text-muted">
+                <th class="px-3 py-2">Incluir</th>
+                <th class="px-3 py-2">Fecha</th>
+                <th class="px-3 py-2">Descripción (anonimizada)</th>
+                <th class="px-3 py-2">Tipo</th>
+                <th class="px-3 py-2 text-right">Monto</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (tx of data.transactions; track $index) {
+                <tr class="border-b border-line/60 last:border-0">
+                  <td class="px-3 py-2"><input type="checkbox" class="h-4 w-4 accent-[var(--color-primary)]" [(ngModel)]="tx.selected" [attr.aria-label]="'Incluir ' + tx.description" /></td>
+                  <td class="money whitespace-nowrap px-3 py-2">{{ tx.transaction_date }}</td>
+                  <td class="min-w-[220px] px-3 py-2"><input class="field !py-1" [(ngModel)]="tx.description" /></td>
+                  <td class="px-3 py-2">
+                    <span class="rounded-full px-2 py-0.5 text-[11px] font-semibold" [class]="tx.transaction_type === 'income' ? 'bg-gain/15 text-gain' : 'bg-loss/15 text-loss'">
+                      {{ tx.transaction_type === 'income' ? 'Ingreso' : 'Gasto' }}
+                    </span>
+                  </td>
+                  <td class="money whitespace-nowrap px-3 py-2 text-right font-bold">${{ tx.amount | number: '1.2-2' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p class="text-sm text-caution">No se extrajeron movimientos. Revisa las líneas detectadas:</p>
+        <pre class="max-h-52 overflow-auto rounded-xl bg-fg/90 p-3 text-xs text-canvas">{{ data.rawLinesPreview.join('\n') }}</pre>
+      }
+    </section>
+  }
+</div>

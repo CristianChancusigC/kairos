@@ -1,0 +1,19 @@
+<div class="flex min-h-screen items-center justify-center bg-canvas p-4">
+  <button
+    type="button"
+    class="btn fixed right-4 top-4 !p-2"
+    aria-label="Alternar tema"
+    (click)="theme.toggle()"
+  >
+    {{ theme.mode() === 'dark' ? '☀️' : '🌙' }}
+  </button>
+
+  <div class="card w-full max-w-sm text-center">
+    <span class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand text-xl font-extrabold text-on-color">K</span>
+    <h1 class="mt-4 text-2xl font-extrabold tracking-tight">Kairos</h1>
+    <p class="mt-1 text-sm text-muted">Tu gestión financiera personal con asistente de IA.</p>
+    <button type="button" class="btn btn-primary mt-6 w-full" (click)="auth.login()">
+      Iniciar sesión con Microsoft Entra
+    </button>
+  </div>
+</div>

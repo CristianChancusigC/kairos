@@ -1,0 +1,174 @@
+<div class="flex flex-col gap-8">
+  <!-- Bancos -->
+  <section>
+    <div class="mb-3 flex items-center justify-between">
+      <h2 class="text-base font-bold">Bancos <span class="ml-2 inline-flex min-w-6 items-center justify-center rounded-full bg-line px-2 py-0.5 align-middle text-xs font-semibold text-muted money">{{ store.banks().length }}</span></h2>
+      <button type="button" class="btn btn-primary" (click)="open('bank')">+ Banco</button>
+    </div>
+    @if (store.loading() && store.banks().length === 0) {
+      <app-skeleton [rows]="1" [height]="56" />
+    } @else if (store.banks().length === 0) {
+      <app-empty-state title="Aún no tienes bancos" description="Agrega un banco para poder crear cuentas y tarjetas." />
+    } @else {
+      <ul class="flex flex-wrap gap-2">
+        @for (bank of store.banks(); track bank.id) {
+          <li class="rounded-xl border border-line bg-surface px-3 py-2 text-sm">
+            <strong>{{ bank.name }}</strong> <span class="text-muted">· {{ bank.country_code }}</span>
+          </li>
+        }
+      </ul>
+    }
+  </section>
+
+  <!-- Cuentas -->
+  <section>
+    <div class="mb-3 flex items-center justify-between">
+      <h2 class="text-base font-bold">Cuentas <span class="ml-2 inline-flex min-w-6 items-center justify-center rounded-full bg-line px-2 py-0.5 align-middle text-xs font-semibold text-muted money">{{ store.accounts().length }}</span></h2>
+      <button type="button" class="btn btn-primary" (click)="open('account')">+ Cuenta</button>
+    </div>
+    @if (store.loading() && store.accounts().length === 0) {
+      <app-skeleton [rows]="2" [height]="96" />
+    } @else if (store.accounts().length === 0) {
+      <app-empty-state title="Sin cuentas" description="Registra tu primera cuenta para empezar a llevar tus saldos." />
+    } @else {
+      <ul class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        @for (acc of store.accounts(); track acc.id) {
+          <li class="card">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <p class="truncate font-semibold">{{ acc.name }}</p>
+                <p class="text-xs text-muted">{{ bankNames().get(acc.bank_id) ?? 'Banco' }} · {{ acc.masked_number }}</p>
+              </div>
+              <span class="rounded-full bg-canvas px-2 py-0.5 text-[11px] font-medium text-muted">{{ acc.account_type }}</span>
+            </div>
+            <p class="money mt-3 text-2xl font-extrabold tracking-tight">{{ money(acc.current_balance) }}</p>
+          </li>
+        }
+      </ul>
+    }
+  </section>
+
+  <!-- Tarjetas -->
+  <section>
+    <div class="mb-3 flex items-center justify-between">
+      <h2 class="text-base font-bold">Tarjetas <span class="ml-2 inline-flex min-w-6 items-center justify-center rounded-full bg-line px-2 py-0.5 align-middle text-xs font-semibold text-muted money">{{ store.cards().length }}</span></h2>
+      <button type="button" class="btn btn-primary" (click)="open('card')">+ Tarjeta</button>
+    </div>
+    @if (store.loading() && store.cards().length === 0) {
+      <app-skeleton [rows]="1" [height]="96" />
+    } @else if (store.cards().length === 0) {
+      <app-empty-state title="Sin tarjetas" description="Agrega tus tarjetas de crédito o débito." />
+    } @else {
+      <ul class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        @for (card of store.cards(); track card.id) {
+          <li class="card">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <p class="truncate font-semibold">{{ card.name }}</p>
+                <p class="text-xs text-muted">{{ bankNames().get(card.bank_id) ?? 'Banco' }} · {{ card.masked_number }}</p>
+              </div>
+              <span class="rounded-full bg-canvas px-2 py-0.5 text-[11px] font-medium text-muted">{{ card.card_type === 'credit' ? 'Crédito' : 'Débito' }}</span>
+            </div>
+            @if (card.credit_limit) {
+              <p class="mt-3 text-xs text-muted">Cupo</p>
+              <p class="money text-xl font-extrabold tracking-tight">{{ money(card.credit_limit) }}</p>
+            }
+          </li>
+        }
+      </ul>
+    }
+  </section>
+</div>
+
+<app-modal [open]="dialog() === 'bank'" title="Nuevo banco" size="sm" (closed)="close()">
+  <form id="bank-form" class="flex flex-col gap-3" (ngSubmit)="addBank()">
+    <div>
+      <label class="field-label" for="bank-name">Nombre</label>
+      <input id="bank-name" class="field" [(ngModel)]="bankName" name="bankName" placeholder="Ej: Banco Pichincha" required />
+    </div>
+    <div>
+      <label class="field-label" for="bank-country">País (código)</label>
+      <input id="bank-country" class="field" [(ngModel)]="bankCountry" name="bankCountry" maxlength="2" />
+    </div>
+  </form>
+  <div modal-footer class="contents">
+    <button type="button" class="btn" (click)="close()">Cancelar</button>
+    <button type="submit" form="bank-form" class="btn btn-primary" [disabled]="saving()">Guardar</button>
+  </div>
+</app-modal>
+
+<app-modal [open]="dialog() === 'account'" title="Nueva cuenta" (closed)="close()">
+  <form id="account-form" class="grid grid-cols-1 gap-3 sm:grid-cols-2" (ngSubmit)="addAccount()">
+    <div class="sm:col-span-2">
+      <label class="field-label" for="acc-bank">Banco</label>
+      <select id="acc-bank" class="field" [(ngModel)]="accBankId" name="accBankId" required>
+        <option value="">Selecciona banco...</option>
+        @for (bank of store.banks(); track bank.id) {
+          <option [value]="bank.id">{{ bank.name }}</option>
+        }
+      </select>
+    </div>
+    <div>
+      <label class="field-label" for="acc-name">Nombre</label>
+      <input id="acc-name" class="field" [(ngModel)]="accName" name="accName" placeholder="Ej: Ahorros Principal" required />
+    </div>
+    <div>
+      <label class="field-label" for="acc-type">Tipo</label>
+      <select id="acc-type" class="field" [(ngModel)]="accType" name="accType">
+        <option value="savings">Ahorros</option>
+        <option value="checking">Corriente</option>
+        <option value="investment">Inversión</option>
+        <option value="cash">Efectivo</option>
+      </select>
+    </div>
+    <div>
+      <label class="field-label" for="acc-mask">Número enmascarado</label>
+      <input id="acc-mask" class="field" [(ngModel)]="accMask" name="accMask" placeholder="****1234" required />
+    </div>
+    <div>
+      <label class="field-label" for="acc-balance">Saldo inicial</label>
+      <input id="acc-balance" type="number" step="0.01" class="field money" [(ngModel)]="accBalance" name="accBalance" />
+    </div>
+  </form>
+  <div modal-footer class="contents">
+    <button type="button" class="btn" (click)="close()">Cancelar</button>
+    <button type="submit" form="account-form" class="btn btn-primary" [disabled]="saving()">Guardar</button>
+  </div>
+</app-modal>
+
+<app-modal [open]="dialog() === 'card'" title="Nueva tarjeta" (closed)="close()">
+  <form id="card-form" class="grid grid-cols-1 gap-3 sm:grid-cols-2" (ngSubmit)="addCard()">
+    <div class="sm:col-span-2">
+      <label class="field-label" for="card-bank">Banco</label>
+      <select id="card-bank" class="field" [(ngModel)]="cardBankId" name="cardBankId" required>
+        <option value="">Selecciona banco...</option>
+        @for (bank of store.banks(); track bank.id) {
+          <option [value]="bank.id">{{ bank.name }}</option>
+        }
+      </select>
+    </div>
+    <div>
+      <label class="field-label" for="card-name">Nombre</label>
+      <input id="card-name" class="field" [(ngModel)]="cardName" name="cardName" placeholder="Ej: Titanium Visa" required />
+    </div>
+    <div>
+      <label class="field-label" for="card-type">Tipo</label>
+      <select id="card-type" class="field" [(ngModel)]="cardType" name="cardType">
+        <option value="credit">Crédito</option>
+        <option value="debit">Débito</option>
+      </select>
+    </div>
+    <div>
+      <label class="field-label" for="card-mask">Número enmascarado</label>
+      <input id="card-mask" class="field" [(ngModel)]="cardMask" name="cardMask" placeholder="****5678" required />
+    </div>
+    <div>
+      <label class="field-label" for="card-limit">Cupo (opcional)</label>
+      <input id="card-limit" type="number" step="0.01" class="field money" [(ngModel)]="cardLimit" name="cardLimit" />
+    </div>
+  </form>
+  <div modal-footer class="contents">
+    <button type="button" class="btn" (click)="close()">Cancelar</button>
+    <button type="submit" form="card-form" class="btn btn-primary" [disabled]="saving()">Guardar</button>
+  </div>
+</app-modal>

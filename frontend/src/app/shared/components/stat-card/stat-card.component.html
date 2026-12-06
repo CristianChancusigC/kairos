@@ -1,0 +1,7 @@
+<div class="card">
+  <div class="text-xs font-medium text-muted">{{ label() }}</div>
+  <div class="money mt-1 text-2xl font-extrabold tracking-tight" [class]="toneClass()">{{ value() }}</div>
+  @if (hint()) {
+    <div class="mt-1 text-xs text-muted">{{ hint() }}</div>
+  }
+</div>

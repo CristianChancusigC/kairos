@@ -1,0 +1,50 @@
+/*
+ * Paleta centralizada de Kairos ("Slate & Emerald + AI Violet").
+ * Para cambiar los colores de toda la app basta con editar estas variables.
+ */
+:root {
+  --bg-base: #f8fafc;
+  --bg-surface: #ffffff;
+  --border-subtle: #e2e8f0;
+  --text-primary: #0f172a;
+  --text-secondary: #64748b;
+  --color-primary: #10b981;
+  --color-ai: #6366f1;
+  --color-income: #059669;
+  --color-expense: #f43f5e;
+  --color-warning: #f59e0b;
+  --on-color: #ffffff;
+}
+
+.dark {
+  --bg-base: #0b0f19;
+  --bg-surface: #111827;
+  --border-subtle: #1f2937;
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --color-primary: #34d399;
+  --color-ai: #818cf8;
+  --color-income: #34d399;
+  --color-expense: #fb7185;
+  --color-warning: #fbbf24;
+  --on-color: #0b0f19;
+}
+
+/*
+ * Utilidades de Tailwind respaldadas por los tokens anteriores:
+ * bg-canvas, bg-surface, border-line, text-fg, text-muted, brand, assistant, gain, loss, caution.
+ */
+@theme inline {
+  --color-canvas: var(--bg-base);
+  --color-surface: var(--bg-surface);
+  --color-line: var(--border-subtle);
+  --color-fg: var(--text-primary);
+  --color-muted: var(--text-secondary);
+  --color-brand: var(--color-primary);
+  --color-assistant: var(--color-ai);
+  --color-gain: var(--color-income);
+  --color-loss: var(--color-expense);
+  --color-caution: var(--color-warning);
+  --color-on-color: var(--on-color);
+  --font-sans: 'Plus Jakarta Sans', 'Inter', ui-sans-serif, system-ui, sans-serif;
+}
