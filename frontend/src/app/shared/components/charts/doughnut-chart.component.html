@@ -1,0 +1,15 @@
+<div class="flex flex-col items-center gap-5 md:flex-row">
+  <div class="relative h-56 w-56 shrink-0 sm:h-64 sm:w-64">
+    <canvas #canvas role="img" [attr.aria-label]="ariaLabel()"></canvas>
+  </div>
+  <ul class="w-full min-w-0 flex-1 space-y-2.5">
+    @for (item of legend(); track item.label) {
+      <li class="flex items-center gap-2 text-sm">
+        <span class="h-2.5 w-2.5 shrink-0 rounded-full" [style.background]="item.color"></span>
+        <span class="min-w-0 flex-1 truncate font-medium">{{ item.label }}</span>
+        <span class="money text-muted">{{ money(item.value) }}</span>
+        <span class="money w-14 text-right font-semibold">{{ item.pct.toFixed(1) }}%</span>
+      </li>
+    }
+  </ul>
+</div>
