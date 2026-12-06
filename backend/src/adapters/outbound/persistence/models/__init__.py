@@ -16,8 +16,10 @@ from src.adapters.outbound.persistence.models.transactions import (
     TransactionModel,
     TransferGroupModel,
 )
+from src.adapters.outbound.persistence.models.ai_usage import AIUsageModel
 
 __all__ = [
+    "AIUsageModel",
     "BankModel",
     "BudgetModel",
     "CategoryModel",
