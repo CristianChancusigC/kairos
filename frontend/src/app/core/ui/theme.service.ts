@@ -23,7 +23,11 @@ export class ThemeService {
   }
 
   toggle(): void {
-    const next: ThemeMode = this.mode() === 'dark' ? 'light' : 'dark';
+    this.setMode(this.mode() === 'dark' ? 'light' : 'dark');
+  }
+
+  setMode(next: ThemeMode): void {
+    if (next === this.mode()) return;
     // Se aplica la clase antes de emitir el signal para que los consumidores lean las variables CSS ya actualizadas.
     this.document.documentElement.classList.toggle('dark', next === 'dark');
     this.mode.set(next);
