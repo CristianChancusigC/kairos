@@ -22,6 +22,7 @@ from src.adapters.outbound.persistence.models.planning import (
     FinancialGoalModel,
     GoalContributionModel,
 )
+from src.domain.enums import GoalStatus
 
 router = APIRouter(prefix="/goals", tags=["Goals"])
 
@@ -67,9 +68,9 @@ def create_goal(
         current_amount=payload.current_amount,
         deadline=payload.deadline,
         priority=payload.priority,
-        status="completed"
+        status=GoalStatus.COMPLETED
         if payload.current_amount >= payload.target_amount
-        else "active",
+        else GoalStatus.ACTIVE,
     )
     db.add(goal)
     db.commit()
@@ -134,7 +135,7 @@ def add_contribution(
     )
     goal.current_amount += payload.amount
     if goal.current_amount >= goal.target_amount:
-        goal.status = "completed"
+        goal.status = GoalStatus.COMPLETED
 
     db.add(contribution)
     db.commit()

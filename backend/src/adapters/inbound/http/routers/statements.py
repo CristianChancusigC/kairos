@@ -20,6 +20,7 @@ from src.adapters.outbound.persistence.models.transactions import (
     StatementImportModel,
     TransactionModel,
 )
+from src.domain.enums import TransactionType
 
 router = APIRouter(prefix="/statements", tags=["Statements"])
 
@@ -135,7 +136,7 @@ def import_statement(
         db.add(tx)
 
         if account:
-            if item.transaction_type == "income":
+            if item.transaction_type == TransactionType.INCOME:
                 account.current_balance += item.amount
             else:
                 account.current_balance -= item.amount
