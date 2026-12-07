@@ -99,7 +99,7 @@ export class DoughnutChartComponent {
           type: 'doughnut',
           data,
           options: options as never,
-          plugins: [this.centerPlugin],
+          plugins: [this.centerPlugin as Plugin<any>],
         });
       }
     });
