@@ -4,8 +4,10 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { AuthService } from '../core/auth/auth.service';
-import { ThemeService } from '../core/ui/theme.service';
+import { ThemeMode, ThemeService } from '../core/ui/theme.service';
 import { ConfirmDialogComponent } from '../shared/components/confirm-dialog/confirm-dialog.component';
+import { IconComponent } from '../shared/components/icon/icon.component';
+import { ModalComponent } from '../shared/components/modal/modal.component';
 import { ToastContainerComponent } from '../shared/components/toast-container/toast-container.component';
 
 interface NavItem {
@@ -17,7 +19,16 @@ interface NavItem {
 
 @Component({
   selector: 'app-shell',
-  imports: [NgTemplateOutlet, RouterOutlet, RouterLink, RouterLinkActive, ConfirmDialogComponent, ToastContainerComponent],
+  imports: [
+    NgTemplateOutlet,
+    RouterOutlet,
+    RouterLink,
+    RouterLinkActive,
+    ConfirmDialogComponent,
+    ToastContainerComponent,
+    ModalComponent,
+    IconComponent,
+  ],
   templateUrl: './shell.component.html',
 })
 export class ShellComponent {
@@ -27,6 +38,16 @@ export class ShellComponent {
 
   readonly collapsed = signal(false);
   readonly drawerOpen = signal(false);
+  readonly settingsOpen = signal(false);
+
+  readonly themeOptions: { mode: ThemeMode; label: string; icon: string }[] = [
+    {
+      mode: 'light',
+      label: 'Claro',
+      icon: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+    },
+    { mode: 'dark', label: 'Oscuro', icon: 'M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z' },
+  ];
 
   readonly nav: NavItem[] = [
     { path: '/dashboard', label: 'Dashboard', icon: 'M3 12l9-9 9 9M5 10v10h5v-6h4v6h5V10' },
@@ -58,5 +79,10 @@ export class ShellComponent {
 
   closeDrawer(): void {
     this.drawerOpen.set(false);
+  }
+
+  logout(): void {
+    this.settingsOpen.set(false);
+    void this.auth.logout();
   }
 }
