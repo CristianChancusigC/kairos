@@ -26,6 +26,7 @@ from src.adapters.outbound.persistence.models.transactions import (
     TransactionModel,
 )
 from src.config import settings
+from src.domain.enums import TransactionType
 from src.ports.ai_provider import AIProviderPort
 
 router = APIRouter(prefix="/ai", tags=["AI"])
@@ -158,12 +159,18 @@ def _compute_monthly_snapshot(
                 TransactionModel.user_id == user_id,
                 TransactionModel.transaction_date >= start_date,
                 TransactionModel.transaction_date <= end_date,
-                TransactionModel.transaction_type.in_(["income", "expense"]),
+                TransactionModel.transaction_type.in_([TransactionType.INCOME, TransactionType.EXPENSE]),
             )
         ).all()
     )
-    income = sum((t.amount for t in txs if t.transaction_type == "income"), Decimal("0.00"))
-    expenses = sum((t.amount for t in txs if t.transaction_type == "expense"), Decimal("0.00"))
+    income = sum(
+        (t.amount for t in txs if t.transaction_type == TransactionType.INCOME),
+        Decimal("0.00"),
+    )
+    expenses = sum(
+        (t.amount for t in txs if t.transaction_type == TransactionType.EXPENSE),
+        Decimal("0.00"),
+    )
 
     return {
         "month_year": target_month,

@@ -29,6 +29,7 @@ from src.adapters.outbound.persistence.models.transactions import (
     TransactionModel,
     TransferGroupModel,
 )
+from src.domain.enums import TransactionType
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"])
 
@@ -148,7 +149,7 @@ def create_transaction(
     db.add(tx)
 
     if account:
-        if payload.transaction_type == "income":
+        if payload.transaction_type == TransactionType.INCOME:
             account.current_balance += payload.amount
         else:
             account.current_balance -= payload.amount
@@ -208,14 +209,14 @@ def create_internal_transfer(
         description=payload.description.strip(),
         amount=payload.amount,
         currency="USD",
-        transaction_type="transfer_out",
+        transaction_type=TransactionType.TRANSFER_OUT,
         source="manual",
         fingerprint_hash=_build_fingerprint(
             current_user.id,
             from_acc.id,
             payload.transaction_date,
             payload.amount,
-            "transfer_out",
+            TransactionType.TRANSFER_OUT,
             payload.description,
             str(group.id),
         ),
@@ -229,14 +230,14 @@ def create_internal_transfer(
         description=payload.description.strip(),
         amount=payload.amount,
         currency="USD",
-        transaction_type="transfer_in",
+        transaction_type=TransactionType.TRANSFER_IN,
         source="manual",
         fingerprint_hash=_build_fingerprint(
             current_user.id,
             to_acc.id,
             payload.transaction_date,
             payload.amount,
-            "transfer_in",
+            TransactionType.TRANSFER_IN,
             payload.description,
             str(group.id),
         ),
@@ -269,9 +270,9 @@ def _revert_balance(db: Session, user_id: uuid.UUID, tx: TransactionModel) -> No
     )
     if not account:
         return
-    if tx.transaction_type in ("income", "transfer_in"):
+    if tx.transaction_type in (TransactionType.INCOME, TransactionType.TRANSFER_IN):
         account.current_balance -= tx.amount
-    elif tx.transaction_type in ("expense", "transfer_out"):
+    elif tx.transaction_type in (TransactionType.EXPENSE, TransactionType.TRANSFER_OUT):
         account.current_balance += tx.amount
 
 

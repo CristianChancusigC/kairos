@@ -28,6 +28,7 @@ from src.adapters.outbound.persistence.models.transactions import (
     CategoryModel,
     TransactionModel,
 )
+from src.domain.enums import TransactionType
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
@@ -74,7 +75,7 @@ def get_dashboard_summary(
                 TransactionModel.user_id == current_user.id,
                 TransactionModel.transaction_date >= start_date,
                 TransactionModel.transaction_date <= end_date,
-                TransactionModel.transaction_type.in_(["income", "expense"]),
+                TransactionModel.transaction_type.in_([TransactionType.INCOME, TransactionType.EXPENSE]),
             )
         ).all()
     )
@@ -85,9 +86,9 @@ def get_dashboard_summary(
     uncategorized_spent = Decimal("0.00")
 
     for tx in monthly_txs:
-        if tx.transaction_type == "income":
+        if tx.transaction_type == TransactionType.INCOME:
             monthly_income += tx.amount
-        elif tx.transaction_type == "expense":
+        elif tx.transaction_type == TransactionType.EXPENSE:
             monthly_expenses += tx.amount
             if tx.category_id:
                 spent_by_category[tx.category_id] = (
