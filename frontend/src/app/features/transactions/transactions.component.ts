@@ -11,11 +11,12 @@ import {
   TableColumn,
   TableFilter,
 } from '../../shared/components/data-table/data-table.component';
+import { IconComponent } from '../../shared/components/icon/icon.component';
 import { ModalComponent } from '../../shared/components/modal/modal.component';
 
 @Component({
   selector: 'app-transactions',
-  imports: [FormsModule, DataTableComponent, ModalComponent],
+  imports: [FormsModule, DataTableComponent, IconComponent, ModalComponent],
   templateUrl: './transactions.component.html',
 })
 export class TransactionsComponent {
@@ -48,16 +49,30 @@ export class TransactionsComponent {
       predicate: (tx, v) => (v === 'income' ? this.isIncome(tx) : !this.isIncome(tx)),
     },
     {
-      key: 'origin',
-      label: 'Cuenta / tarjeta',
-      options: [
-        ...this.store.accounts().map((a) => ({ value: 'account:' + a.id, label: `${a.name} (${a.masked_number})` })),
-        ...this.store.cards().map((c) => ({ value: 'card:' + c.id, label: `${c.name} (${c.masked_number})` })),
-      ],
-      predicate: (tx, v) => {
-        const [kind, id] = v.split(':');
-        return kind === 'account' ? tx.account_id === id : tx.card_id === id;
-      },
+      key: 'bank',
+      label: 'Banco',
+      options: this.store.banks().map((b) => ({ value: b.id, label: b.name })),
+      predicate: (tx, v) => this.bankOf(tx) === v,
+    },
+    {
+      key: 'account',
+      label: 'Cuenta',
+      options: (values) =>
+        this.store
+          .accounts()
+          .filter((a) => !values['bank'] || a.bank_id === values['bank'])
+          .map((a) => ({ value: a.id, label: `${a.name} (${a.masked_number})` })),
+      predicate: (tx, v) => tx.account_id === v,
+    },
+    {
+      key: 'card',
+      label: 'Tarjeta',
+      options: (values) =>
+        this.store
+          .cards()
+          .filter((c) => !values['bank'] || c.bank_id === values['bank'])
+          .map((c) => ({ value: c.id, label: `${c.name} (${c.masked_number})` })),
+      predicate: (tx, v) => tx.card_id === v,
     },
     {
       key: 'category',
@@ -89,6 +104,12 @@ export class TransactionsComponent {
 
   typeLabel(tx: Transaction): string {
     return { income: 'Ingreso', expense: 'Gasto', transfer_in: 'Transferencia (entrada)', transfer_out: 'Transferencia (salida)' }[tx.transaction_type];
+  }
+
+  bankOf(tx: Transaction): string | undefined {
+    if (tx.account_id) return this.store.accounts().find((a) => a.id === tx.account_id)?.bank_id;
+    if (tx.card_id) return this.store.cards().find((c) => c.id === tx.card_id)?.bank_id;
+    return undefined;
   }
 
   origin(tx: Transaction): string {
