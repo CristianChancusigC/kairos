@@ -12,10 +12,14 @@ export interface TableColumn {
   hideLabelOnCard?: boolean;
 }
 
+export type FilterValues = Record<string, string | undefined>;
+export type FilterOption = { value: string; label: string };
+
 export interface TableFilter<T> {
   key: string;
   label: string;
-  options: { value: string; label: string }[];
+  /** Puede depender de los valores de otros filtros (p. ej. cuentas del banco elegido). */
+  options: FilterOption[] | ((values: FilterValues) => FilterOption[]);
   predicate: (row: T, value: string) => boolean;
 }
 
@@ -144,8 +148,24 @@ export class DataTableComponent<T> {
     this.page.set(1);
   }
 
+  readonly resolvedFilters = computed(() => {
+    const values = this.filterValues();
+    return this.filters().map((f) => ({
+      key: f.key,
+      label: f.label,
+      options: typeof f.options === 'function' ? f.options(values) : f.options,
+    }));
+  });
+
   setFilter(key: string, value: string): void {
     this.filterValues.update((v) => ({ ...v, [key]: value }));
+    // Limpia filtros dependientes cuyo valor dejó de ser una opción válida.
+    const next = { ...this.filterValues() };
+    for (const f of this.resolvedFilters()) {
+      const current = next[f.key];
+      if (current && !f.options.some((o) => o.value === current)) next[f.key] = '';
+    }
+    this.filterValues.set(next);
     this.page.set(1);
   }
 

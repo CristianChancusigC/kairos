@@ -14,8 +14,8 @@
         @for (bank of store.banks(); track bank.id) {
           <li class="flex items-center gap-2 rounded-xl border border-line bg-surface py-1.5 pl-3 pr-1.5 text-sm">
             <span><strong>{{ bank.name }}</strong> <span class="text-muted">· {{ bank.country_code }}</span></span>
-            <button type="button" class="btn btn-ghost !px-2 !py-0.5 text-xs" (click)="editBank(bank)" [attr.aria-label]="'Editar ' + bank.name">Editar</button>
-            <button type="button" class="btn btn-ghost !px-2 !py-0.5 text-xs text-loss" (click)="removeBank(bank)" [attr.aria-label]="'Eliminar ' + bank.name">Eliminar</button>
+            <button type="button" class="btn btn-ghost !p-1.5" title="Editar" (click)="editBank(bank)" [attr.aria-label]="'Editar ' + bank.name"><app-icon name="edit" /></button>
+            <button type="button" class="btn btn-ghost !p-1.5 text-loss" title="Eliminar" (click)="removeBank(bank)" [attr.aria-label]="'Eliminar ' + bank.name"><app-icon name="trash" /></button>
           </li>
         }
       </ul>
@@ -41,13 +41,9 @@
                 <p class="truncate font-semibold">{{ acc.name }}</p>
                 <p class="text-xs text-muted">{{ bankNames().get(acc.bank_id) ?? 'Banco' }} · {{ acc.masked_number }}</p>
               </div>
-              <span class="rounded-full bg-canvas px-2 py-0.5 text-[11px] font-medium text-muted">{{ acc.account_type }}</span>
+              <div class="flex shrink-0 items-center gap-0.5"><span class="mr-1 rounded-full bg-canvas px-2 py-0.5 text-[11px] font-medium text-muted">{{ acc.account_type }}</span><button type="button" class="btn btn-ghost !p-1.5" title="Editar" (click)="editAccount(acc)" [attr.aria-label]="'Editar ' + acc.name"><app-icon name="edit" /></button><button type="button" class="btn btn-ghost !p-1.5 text-loss" title="Eliminar" (click)="askDeleteAccount(acc)" [attr.aria-label]="'Eliminar ' + acc.name"><app-icon name="trash" /></button></div>
             </div>
             <p class="money mt-3 text-2xl font-extrabold tracking-tight">{{ money(acc.current_balance) }}</p>
-            <div class="mt-3 flex justify-end gap-1 border-t border-line pt-2">
-              <button type="button" class="btn btn-ghost !px-2 !py-1 text-xs" (click)="editAccount(acc)">Editar</button>
-              <button type="button" class="btn btn-ghost !px-2 !py-1 text-xs text-loss" (click)="askDeleteAccount(acc)">Eliminar</button>
-            </div>
           </li>
         }
       </ul>
@@ -73,16 +69,12 @@
                 <p class="truncate font-semibold">{{ card.name }}</p>
                 <p class="text-xs text-muted">{{ bankNames().get(card.bank_id) ?? 'Banco' }} · {{ card.masked_number }}</p>
               </div>
-              <span class="rounded-full bg-canvas px-2 py-0.5 text-[11px] font-medium text-muted">{{ card.card_type === 'credit' ? 'Crédito' : 'Débito' }}</span>
+              <div class="flex shrink-0 items-center gap-0.5"><span class="mr-1 rounded-full bg-canvas px-2 py-0.5 text-[11px] font-medium text-muted">{{ card.card_type === 'credit' ? 'Crédito' : 'Débito' }}</span><button type="button" class="btn btn-ghost !p-1.5" title="Editar" (click)="editCard(card)" [attr.aria-label]="'Editar ' + card.name"><app-icon name="edit" /></button><button type="button" class="btn btn-ghost !p-1.5 text-loss" title="Eliminar" (click)="removeCard(card)" [attr.aria-label]="'Eliminar ' + card.name"><app-icon name="trash" /></button></div>
             </div>
             @if (card.credit_limit) {
               <p class="mt-3 text-xs text-muted">Cupo</p>
               <p class="money text-xl font-extrabold tracking-tight">{{ money(card.credit_limit) }}</p>
             }
-            <div class="mt-3 flex justify-end gap-1 border-t border-line pt-2">
-              <button type="button" class="btn btn-ghost !px-2 !py-1 text-xs" (click)="editCard(card)">Editar</button>
-              <button type="button" class="btn btn-ghost !px-2 !py-1 text-xs text-loss" (click)="removeCard(card)">Eliminar</button>
-            </div>
           </li>
         }
       </ul>

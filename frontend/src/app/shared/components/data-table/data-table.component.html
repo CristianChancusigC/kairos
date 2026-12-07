@@ -14,7 +14,7 @@
           />
         </div>
       }
-      @for (f of filters(); track f.key) {
+      @for (f of resolvedFilters(); track f.key) {
         <div class="min-w-[140px]">
           <label class="field-label" [for]="'dt-f-' + f.key">{{ f.label }}</label>
           <select

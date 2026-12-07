@@ -7,6 +7,7 @@ import { ConfirmService } from '../../core/ui/confirm.service';
 import { ToastService } from '../../core/ui/toast.service';
 import { errorDetail, formatMoney } from '../../core/utils/format';
 import { EmptyStateComponent } from '../../shared/components/empty-state/empty-state.component';
+import { IconComponent } from '../../shared/components/icon/icon.component';
 import { ModalComponent } from '../../shared/components/modal/modal.component';
 import { SkeletonComponent } from '../../shared/components/skeleton/skeleton.component';
 
@@ -15,7 +16,7 @@ type DeleteMode = 'transfer' | 'purge';
 
 @Component({
   selector: 'app-accounts',
-  imports: [FormsModule, ModalComponent, EmptyStateComponent, SkeletonComponent],
+  imports: [FormsModule, ModalComponent, EmptyStateComponent, SkeletonComponent, IconComponent],
   templateUrl: './accounts.component.html',
 })
 export class AccountsComponent {
