@@ -172,6 +172,12 @@ export class FinancialApiService {
     return this.http.post<ChatResponse>(`${this.apiUrl}/ai/chat`, { message });
   }
 
+  getAiQuota() {
+    return this.http.get<{ unlimited: boolean; limit: number | null; remaining: number | null }>(
+      `${this.apiUrl}/ai/quota`,
+    );
+  }
+
   importStatement(payload: {
     account_id?: string | null;
     card_id?: string | null;
