@@ -73,6 +73,14 @@ class TransactionResponse(BaseModel):
 class TransactionCategoryUpdate(BaseModel):
     category_id: uuid.UUID | None = None
 
+
+class TransactionBulkDelete(BaseModel):
+    ids: list[uuid.UUID] = Field(..., min_length=1, max_length=500)
+
+
+class TransactionBulkDeleteResponse(BaseModel):
+    deleted: int
+
 # --- Internal Transfers ---
 class TransferCreate(BaseModel):
     from_account_id: uuid.UUID

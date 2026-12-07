@@ -1,15 +1,17 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import type { AccountType, CardType } from '../../core/models/financial.models';
+import type { AccountType, Bank, CardType, FinancialAccount, PaymentCard } from '../../core/models/financial.models';
 import { FinancialApiService } from '../../core/services/financial-api.service';
 import { FinanceStore } from '../../core/state/finance.store';
+import { ConfirmService } from '../../core/ui/confirm.service';
 import { ToastService } from '../../core/ui/toast.service';
 import { errorDetail, formatMoney } from '../../core/utils/format';
 import { EmptyStateComponent } from '../../shared/components/empty-state/empty-state.component';
 import { ModalComponent } from '../../shared/components/modal/modal.component';
 import { SkeletonComponent } from '../../shared/components/skeleton/skeleton.component';
 
-type Dialog = 'bank' | 'account' | 'card' | null;
+type Dialog = 'bank' | 'account' | 'card' | 'delete-account' | null;
+type DeleteMode = 'transfer' | 'purge';
 
 @Component({
   selector: 'app-accounts',
@@ -19,10 +21,12 @@ type Dialog = 'bank' | 'account' | 'card' | null;
 export class AccountsComponent {
   private readonly api = inject(FinancialApiService);
   private readonly toast = inject(ToastService);
+  private readonly confirmService = inject(ConfirmService);
   protected readonly store = inject(FinanceStore);
   protected readonly money = formatMoney;
 
   readonly dialog = signal<Dialog>(null);
+  readonly editingId = signal<string | null>(null);
   readonly saving = signal(false);
   readonly bankNames = computed(() => new Map(this.store.banks().map((b) => [b.id, b.name])));
 
@@ -41,75 +45,176 @@ export class AccountsComponent {
   cardMask = '';
   cardLimit: number | null = null;
 
+  readonly deleteTarget = signal<FinancialAccount | null>(null);
+  deleteMode: DeleteMode = 'transfer';
+  replacementId = '';
+
+  readonly replacementOptions = computed(() => this.store.accounts().filter((a) => a.id !== this.deleteTarget()?.id));
+  readonly linkedCards = computed(() => this.store.cards().filter((c) => c.linked_account_id === this.deleteTarget()?.id));
+
   constructor() {
     this.store.ensureLoaded();
   }
 
-  open(kind: Exclude<Dialog, null>): void {
+  open(kind: 'bank' | 'account' | 'card'): void {
+    this.editingId.set(null);
+    this.resetForms();
     this.dialog.set(kind);
   }
 
   close(): void {
     this.dialog.set(null);
+    this.editingId.set(null);
+    this.deleteTarget.set(null);
   }
 
-  addBank(): void {
+  editBank(bank: Bank): void {
+    this.editingId.set(bank.id);
+    this.bankName = bank.name;
+    this.bankCountry = bank.country_code;
+    this.dialog.set('bank');
+  }
+
+  editAccount(acc: FinancialAccount): void {
+    this.editingId.set(acc.id);
+    this.accBankId = acc.bank_id;
+    this.accName = acc.name;
+    this.accType = acc.account_type;
+    this.accMask = acc.masked_number;
+    this.accBalance = Number(acc.current_balance);
+    this.dialog.set('account');
+  }
+
+  editCard(card: PaymentCard): void {
+    this.editingId.set(card.id);
+    this.cardBankId = card.bank_id;
+    this.cardName = card.name;
+    this.cardType = card.card_type;
+    this.cardMask = card.masked_number;
+    this.cardLimit = card.credit_limit ? Number(card.credit_limit) : null;
+    this.dialog.set('card');
+  }
+
+  saveBank(): void {
     if (!this.bankName.trim()) return;
-    this.run(this.api.createBank({ name: this.bankName, country_code: this.bankCountry }), 'Banco creado', 'Error al crear banco', () => {
-      this.bankName = '';
-    });
+    const id = this.editingId();
+    const payload = { name: this.bankName, country_code: this.bankCountry };
+    this.run(
+      id ? this.api.updateBank(id, payload) : this.api.createBank(payload),
+      id ? 'Banco actualizado' : 'Banco creado',
+      'Error al guardar banco',
+    );
   }
 
-  addAccount(): void {
+  saveAccount(): void {
     if (!this.accBankId || !this.accName.trim()) return;
+    const id = this.editingId();
+    const payload = {
+      bank_id: this.accBankId,
+      name: this.accName,
+      account_type: this.accType,
+      masked_number: this.accMask,
+      current_balance: Number(this.accBalance),
+    };
     this.run(
-      this.api.createAccount({
-        bank_id: this.accBankId,
-        name: this.accName,
-        account_type: this.accType,
-        masked_number: this.accMask,
-        current_balance: Number(this.accBalance),
-      }),
-      'Cuenta creada',
-      'Error al crear cuenta',
-      () => {
-        this.accName = '';
-        this.accMask = '';
-        this.accBalance = 0;
-      },
+      id ? this.api.updateAccount(id, payload) : this.api.createAccount(payload),
+      id ? 'Cuenta actualizada' : 'Cuenta creada',
+      'Error al guardar cuenta',
     );
   }
 
-  addCard(): void {
+  saveCard(): void {
     if (!this.cardBankId || !this.cardName.trim()) return;
+    const id = this.editingId();
+    const base = {
+      name: this.cardName,
+      card_type: this.cardType,
+      masked_number: this.cardMask,
+      credit_limit: this.cardLimit ? Number(this.cardLimit) : null,
+    };
     this.run(
-      this.api.createCard({
-        bank_id: this.cardBankId,
-        name: this.cardName,
-        card_type: this.cardType,
-        masked_number: this.cardMask,
-        credit_limit: this.cardLimit ? Number(this.cardLimit) : null,
-      }),
-      'Tarjeta creada',
-      'Error al crear tarjeta',
-      () => {
-        this.cardName = '';
-        this.cardMask = '';
-        this.cardLimit = null;
-      },
+      id ? this.api.updateCard(id, base) : this.api.createCard({ ...base, bank_id: this.cardBankId }),
+      id ? 'Tarjeta actualizada' : 'Tarjeta creada',
+      'Error al guardar tarjeta',
     );
+  }
+
+  async removeBank(bank: Bank): Promise<void> {
+    const ok = await this.confirmService.confirm({
+      title: 'Eliminar banco',
+      message: `¿Eliminar "${bank.name}"? Solo es posible si no tiene cuentas ni tarjetas asociadas.`,
+      confirmLabel: 'Eliminar',
+      destructive: true,
+    });
+    if (ok) this.run(this.api.deleteBank(bank.id), 'Banco eliminado', 'Error al eliminar banco');
+  }
+
+  async removeCard(card: PaymentCard): Promise<void> {
+    const ok = await this.confirmService.confirm({
+      title: 'Eliminar tarjeta',
+      message: `¿Eliminar "${card.name}"? Sus movimientos quedarán sin tarjeta asociada.`,
+      confirmLabel: 'Eliminar',
+      destructive: true,
+    });
+    if (ok) this.run(this.api.deleteCard(card.id), 'Tarjeta eliminada', 'Error al eliminar tarjeta');
+  }
+
+  askDeleteAccount(acc: FinancialAccount): void {
+    this.deleteTarget.set(acc);
+    this.replacementId = '';
+    this.deleteMode = this.store.accounts().length > 1 ? 'transfer' : 'purge';
+    this.dialog.set('delete-account');
+  }
+
+  async confirmDeleteAccount(): Promise<void> {
+    const acc = this.deleteTarget();
+    if (!acc) return;
+    if (this.deleteMode === 'transfer') {
+      if (!this.replacementId) {
+        this.toast.error('Selecciona la cuenta de destino');
+        return;
+      }
+      this.run(
+        this.api.deleteAccount(acc.id, { replacementAccountId: this.replacementId }),
+        'Cuenta eliminada y datos transferidos',
+        'Error al eliminar cuenta',
+      );
+      return;
+    }
+    const ok = await this.confirmService.confirm({
+      title: 'Eliminar cuenta y sus datos',
+      message: `Se borrarán "${acc.name}", todos sus movimientos e importaciones. Esta acción no se puede deshacer.`,
+      confirmLabel: 'Eliminar todo',
+      destructive: true,
+    });
+    if (ok) {
+      this.run(this.api.deleteAccount(acc.id, { deleteData: true }), 'Cuenta y datos eliminados', 'Error al eliminar cuenta');
+    }
+  }
+
+  private resetForms(): void {
+    this.bankName = '';
+    this.bankCountry = 'EC';
+    this.accBankId = '';
+    this.accName = '';
+    this.accType = 'savings';
+    this.accMask = '';
+    this.accBalance = 0;
+    this.cardBankId = '';
+    this.cardName = '';
+    this.cardType = 'credit';
+    this.cardMask = '';
+    this.cardLimit = null;
   }
 
   private run(
     request: { subscribe: (o: { next: () => void; error: (e: unknown) => void }) => unknown },
     okMsg: string,
     errMsg: string,
-    reset: () => void,
   ): void {
     this.saving.set(true);
     request.subscribe({
       next: () => {
-        reset();
         this.saving.set(false);
         this.close();
         this.toast.success(okMsg);

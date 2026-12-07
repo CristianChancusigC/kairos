@@ -35,7 +35,6 @@ export class TransactionsComponent {
     { key: 'category', label: 'Categoría' },
     { key: 'type', label: 'Tipo' },
     { key: 'amount', label: 'Monto', align: 'right' },
-    { key: 'actions', label: '', align: 'right', hideLabelOnCard: true },
   ];
 
   readonly filters = computed<TableFilter<Transaction>[]>(() => [
@@ -132,20 +131,32 @@ export class TransactionsComponent {
       });
   }
 
-  async remove(tx: Transaction): Promise<void> {
+  readonly rowId = (tx: Transaction): string => tx.id;
+  readonly selectedIds = signal<string[]>([]);
+  readonly deleting = signal(false);
+
+  async removeSelected(): Promise<void> {
+    const ids = this.selectedIds();
+    if (ids.length === 0) return;
     const ok = await this.confirmService.confirm({
-      title: 'Eliminar movimiento',
-      message: `¿Seguro que deseas eliminar "${tx.description}"? Esta acción no se puede deshacer.`,
+      title: ids.length === 1 ? 'Eliminar movimiento' : `Eliminar ${ids.length} movimientos`,
+      message: 'Se revertirá su efecto en el saldo de las cuentas. Esta acción no se puede deshacer.',
       confirmLabel: 'Eliminar',
       destructive: true,
     });
     if (!ok) return;
-    this.api.deleteTransaction(tx.id).subscribe({
-      next: () => {
-        this.toast.success('Movimiento eliminado');
+    this.deleting.set(true);
+    this.api.deleteTransactions(ids).subscribe({
+      next: (res) => {
+        this.deleting.set(false);
+        this.selectedIds.set([]);
+        this.toast.success(res.deleted === 1 ? 'Movimiento eliminado' : `${res.deleted} movimientos eliminados`);
         this.store.loadAll();
       },
-      error: (err) => this.toast.error(errorDetail(err, 'Error al eliminar movimiento')),
+      error: (err) => {
+        this.deleting.set(false);
+        this.toast.error(errorDetail(err, 'Error al eliminar movimientos'));
+      },
     });
   }
 

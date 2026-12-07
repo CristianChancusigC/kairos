@@ -11,6 +11,8 @@ from sqlalchemy.orm import Session
 
 from src.adapters.inbound.http.auth import get_current_user
 from src.adapters.inbound.http.schemas.transactions import (
+    TransactionBulkDelete,
+    TransactionBulkDeleteResponse,
     TransactionCategoryUpdate,
     TransactionCreate,
     TransactionResponse,
@@ -256,6 +258,44 @@ def create_internal_transfer(
     )
 
 
+def _revert_balance(db: Session, user_id: uuid.UUID, tx: TransactionModel) -> None:
+    if not tx.account_id:
+        return
+    account = db.scalar(
+        select(FinancialAccountModel).where(
+            FinancialAccountModel.id == tx.account_id,
+            FinancialAccountModel.user_id == user_id,
+        )
+    )
+    if not account:
+        return
+    if tx.transaction_type in ("income", "transfer_in"):
+        account.current_balance -= tx.amount
+    elif tx.transaction_type in ("expense", "transfer_out"):
+        account.current_balance += tx.amount
+
+
+@router.post("/bulk-delete", response_model=TransactionBulkDeleteResponse)
+def bulk_delete_transactions(
+    payload: TransactionBulkDelete,
+    current_user: Annotated[UserModel, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> TransactionBulkDeleteResponse:
+    txs = list(
+        db.scalars(
+            select(TransactionModel).where(
+                TransactionModel.id.in_(set(payload.ids)),
+                TransactionModel.user_id == current_user.id,
+            )
+        ).all()
+    )
+    for tx in txs:
+        _revert_balance(db, current_user.id, tx)
+        db.delete(tx)
+    db.commit()
+    return TransactionBulkDeleteResponse(deleted=len(txs))
+
+
 @router.delete("/{transaction_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_transaction(
     transaction_id: uuid.UUID,
@@ -273,19 +313,7 @@ def delete_transaction(
             status_code=status.HTTP_404_NOT_FOUND, detail="Movimiento no encontrado"
         )
 
-    if tx.account_id:
-        account = db.scalar(
-            select(FinancialAccountModel).where(
-                FinancialAccountModel.id == tx.account_id,
-                FinancialAccountModel.user_id == current_user.id,
-            )
-        )
-        if account:
-            if tx.transaction_type in ("income", "transfer_in"):
-                account.current_balance -= tx.amount
-            elif tx.transaction_type in ("expense", "transfer_out"):
-                account.current_balance += tx.amount
-
+    _revert_balance(db, current_user.id, tx)
     db.delete(tx)
     db.commit()
 

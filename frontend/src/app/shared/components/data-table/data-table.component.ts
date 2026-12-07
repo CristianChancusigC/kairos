@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, TemplateRef, computed, contentChild, input, signal } from '@angular/core';
+import { Component, TemplateRef, computed, contentChild, effect, input, model, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { EmptyStateComponent } from '../empty-state/empty-state.component';
 import { SkeletonComponent } from '../skeleton/skeleton.component';
@@ -39,6 +39,10 @@ export class DataTableComponent<T> {
   readonly loading = input(false);
   readonly emptyTitle = input('Sin resultados');
   readonly emptyDescription = input('');
+  /** Activa la columna de casillas; requiere `rowId`. */
+  readonly selectable = input(false);
+  readonly rowId = input<((row: T) => string) | null>(null);
+  readonly selectedIds = model<string[]>([]);
 
   readonly cell = contentChild<TemplateRef<CellContext<T>>>('cell');
 
@@ -81,6 +85,59 @@ export class DataTableComponent<T> {
   });
   readonly rangeStart = computed(() => (this.filtered().length === 0 ? 0 : (this.currentPage() - 1) * this.pageSize() + 1));
   readonly rangeEnd = computed(() => Math.min(this.currentPage() * this.pageSize(), this.filtered().length));
+
+  readonly selectedSet = computed(() => new Set(this.selectedIds()));
+  readonly selectedCount = computed(() => this.selectedIds().length);
+  readonly pageAllSelected = computed(() => {
+    const rows = this.pageRows();
+    const set = this.selectedSet();
+    return rows.length > 0 && rows.every((r) => set.has(this.idOf(r)));
+  });
+  readonly pageSomeSelected = computed(() => !this.pageAllSelected() && this.pageRows().some((r) => this.selectedSet().has(this.idOf(r))));
+  readonly allFilteredSelected = computed(() => this.filtered().length > 0 && this.filtered().every((r) => this.selectedSet().has(this.idOf(r))));
+
+  constructor() {
+    // Descarta ids que ya no existen (p. ej. tras eliminar o recargar).
+    effect(() => {
+      const fn = this.rowId();
+      const current = this.selectedIds();
+      if (!fn || current.length === 0) return;
+      const existing = new Set(this.rows().map(fn));
+      const kept = current.filter((id) => existing.has(id));
+      if (kept.length !== current.length) this.selectedIds.set(kept);
+    });
+  }
+
+  idOf(row: T): string {
+    return this.rowId()?.(row) ?? '';
+  }
+
+  isSelected(row: T): boolean {
+    return this.selectedSet().has(this.idOf(row));
+  }
+
+  toggleRow(row: T): void {
+    const id = this.idOf(row);
+    this.selectedIds.update((ids) => (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]));
+  }
+
+  togglePage(): void {
+    const pageIds = this.pageRows().map((r) => this.idOf(r));
+    if (this.pageAllSelected()) {
+      const drop = new Set(pageIds);
+      this.selectedIds.update((ids) => ids.filter((i) => !drop.has(i)));
+    } else {
+      this.selectedIds.update((ids) => [...new Set([...ids, ...pageIds])]);
+    }
+  }
+
+  selectAllFiltered(): void {
+    this.selectedIds.set(this.filtered().map((r) => this.idOf(r)));
+  }
+
+  clearSelection(): void {
+    this.selectedIds.set([]);
+  }
 
   setQuery(value: string): void {
     this.query.set(value);

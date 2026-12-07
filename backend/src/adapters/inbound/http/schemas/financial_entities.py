@@ -38,6 +38,7 @@ class AccountCreate(BaseModel):
 
 
 class AccountUpdate(BaseModel):
+    bank_id: uuid.UUID | None = None
     name: str | None = Field(default=None, min_length=1, max_length=120)
     account_type: AccountType | None = None
     masked_number: str | None = Field(default=None, min_length=2, max_length=20)

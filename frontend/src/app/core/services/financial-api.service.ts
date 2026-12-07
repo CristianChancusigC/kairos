@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import type {
   AccountCreate,
+  AccountUpdate,
   AutoCategorizeResponse,
   Bank,
   BankCreate,
@@ -37,6 +38,14 @@ export class FinancialApiService {
     return this.http.post<Bank>(`${this.apiUrl}/banks`, payload);
   }
 
+  updateBank(id: string, payload: Partial<BankCreate>): Observable<Bank> {
+    return this.http.patch<Bank>(`${this.apiUrl}/banks/${id}`, payload);
+  }
+
+  deleteBank(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.apiUrl}/banks/${id}`);
+  }
+
   // Accounts
   getAccounts(): Observable<FinancialAccount[]> {
     return this.http.get<FinancialAccount[]>(`${this.apiUrl}/accounts`);
@@ -46,6 +55,19 @@ export class FinancialApiService {
     return this.http.post<FinancialAccount>(`${this.apiUrl}/accounts`, payload);
   }
 
+  updateAccount(id: string, payload: AccountUpdate): Observable<FinancialAccount> {
+    return this.http.patch<FinancialAccount>(`${this.apiUrl}/accounts/${id}`, payload);
+  }
+
+  /** Con `replacementAccountId` traslada movimientos, tarjetas y saldo; con `deleteData` los elimina. */
+  deleteAccount(id: string, options: { replacementAccountId?: string; deleteData?: boolean } = {}): Observable<void> {
+    const params = new URLSearchParams();
+    if (options.replacementAccountId) params.set('replacement_account_id', options.replacementAccountId);
+    if (options.deleteData) params.set('delete_data', 'true');
+    const query = params.size ? `?${params}` : '';
+    return this.http.delete<void>(`${this.apiUrl}/accounts/${id}${query}`);
+  }
+
   // Cards
   getCards(): Observable<PaymentCard[]> {
     return this.http.get<PaymentCard[]>(`${this.apiUrl}/cards`);
@@ -53,6 +75,14 @@ export class FinancialApiService {
 
   createCard(payload: CardCreate): Observable<PaymentCard> {
     return this.http.post<PaymentCard>(`${this.apiUrl}/cards`, payload);
+  }
+
+  updateCard(id: string, payload: Partial<Omit<CardCreate, 'bank_id'>>): Observable<PaymentCard> {
+    return this.http.patch<PaymentCard>(`${this.apiUrl}/cards/${id}`, payload);
+  }
+
+  deleteCard(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.apiUrl}/cards/${id}`);
   }
 
   // Transactions
@@ -66,6 +96,10 @@ export class FinancialApiService {
 
   deleteTransaction(id: string): Observable<void> {
     return this.http.delete<void>(`${this.apiUrl}/transactions/${id}`);
+  }
+
+  deleteTransactions(ids: string[]): Observable<{ deleted: number }> {
+    return this.http.post<{ deleted: number }>(`${this.apiUrl}/transactions/bulk-delete`, { ids });
   }
 
   // Categories

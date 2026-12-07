@@ -44,6 +44,17 @@
     </div>
   </div>
 
+  @if (selectable() && selectedCount() > 0) {
+    <div class="flex flex-wrap items-center gap-3 border-b border-line bg-brand/10 px-4 py-2 text-sm" role="status">
+      <span class="font-semibold"><span class="money">{{ selectedCount() }}</span> seleccionado{{ selectedCount() === 1 ? '' : 's' }}</span>
+      <ng-content select="[selection-actions]" />
+      @if (!allFilteredSelected()) {
+        <button type="button" class="btn btn-ghost !px-2 !py-1 text-xs" (click)="selectAllFiltered()">Seleccionar los {{ filtered().length }}</button>
+      }
+      <button type="button" class="btn btn-ghost ml-auto !px-2 !py-1 text-xs" (click)="clearSelection()">Limpiar selección</button>
+    </div>
+  }
+
   @if (loading()) {
     <div class="p-4"><app-skeleton [rows]="5" [height]="40" /></div>
   } @else if (filtered().length === 0) {
@@ -56,6 +67,18 @@
       <table class="w-full text-sm">
         <thead>
           <tr class="border-b border-line text-xs uppercase tracking-wide text-muted">
+            @if (selectable()) {
+              <th class="w-10 py-3 pl-4 pr-0">
+                <input
+                  type="checkbox"
+                  class="h-4 w-4 cursor-pointer accent-brand"
+                  aria-label="Seleccionar página"
+                  [checked]="pageAllSelected()"
+                  [indeterminate]="pageSomeSelected()"
+                  (change)="togglePage()"
+                />
+              </th>
+            }
             @for (c of columns(); track c.key) {
               <th class="px-4 py-3 font-semibold" [class]="c.align === 'right' ? 'text-right' : 'text-left'">{{ c.label }}</th>
             }
@@ -63,7 +86,18 @@
         </thead>
         <tbody>
           @for (row of pageRows(); track $index) {
-            <tr class="border-b border-line/60 last:border-0 hover:bg-canvas/60">
+            <tr class="border-b border-line/60 last:border-0 hover:bg-canvas/60" [class]="selectable() && isSelected(row) ? 'bg-brand/5' : ''">
+              @if (selectable()) {
+                <td class="w-10 py-3 pl-4 pr-0">
+                  <input
+                    type="checkbox"
+                    class="h-4 w-4 cursor-pointer accent-brand"
+                    aria-label="Seleccionar fila"
+                    [checked]="isSelected(row)"
+                    (change)="toggleRow(row)"
+                  />
+                </td>
+              }
               @for (c of columns(); track c.key) {
                 <td class="px-4 py-3 align-middle" [class]="c.align === 'right' ? 'text-right' : ''">
                   <ng-container *ngTemplateOutlet="cell(); context: { $implicit: row, key: c.key }" />
@@ -77,9 +111,27 @@
 
     <!-- Tarjetas (móvil) -->
     <ul class="divide-y divide-line md:hidden">
+      @if (selectable()) {
+        <li class="flex items-center gap-2 px-4 py-2 text-xs text-muted">
+          <input
+            id="dt-select-page"
+            type="checkbox"
+            class="h-4 w-4 cursor-pointer accent-brand"
+            [checked]="pageAllSelected()"
+            [indeterminate]="pageSomeSelected()"
+            (change)="togglePage()"
+          />
+          <label for="dt-select-page">Seleccionar página</label>
+        </li>
+      }
       @for (row of pageRows(); track $index) {
         <li class="flex flex-col gap-2 p-4">
-          @for (c of columns(); track c.key) {
+          @if (selectable()) {
+            <label class="flex items-center gap-2 text-xs text-muted">
+              <input type="checkbox" class="h-4 w-4 cursor-pointer accent-brand" [checked]="isSelected(row)" (change)="toggleRow(row)" />
+              Seleccionar
+            </label>
+          }          @for (c of columns(); track c.key) {
             <div class="flex items-center justify-between gap-3 text-sm">
               @if (!c.hideLabelOnCard) {
                 <span class="text-xs text-muted">{{ c.label }}</span>
