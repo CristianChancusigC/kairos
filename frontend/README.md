@@ -1,59 +1,39 @@
-# KairosWeb
+# Kairos — Frontend
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 21.2.31.
+Aplicación web de Kairos construida con Angular 21 (Signals, componentes standalone) y Tailwind CSS. Las gráficas usan Chart.js y el inicio de sesión MSAL con Microsoft Entra External ID.
 
-## Development server
+## Estructura
 
-To start a local development server, run:
-
-```bash
-ng serve
+```
+src/app/
+├── core/        # servicios HTTP, modelos, autenticación, estado, utilidades, parser de PDF
+├── layout/      # shell: menú lateral, cabecera y configuración (tema y cerrar sesión)
+├── features/    # vistas: dashboard, cuentas, movimientos, presupuestos, metas, importar PDF, asistente IA, login
+└── shared/      # componentes reutilizables: tabla con selección y filtros, modal, gráficas, iconos, stat-card
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+El sistema de diseño usa variables CSS para el tema claro/oscuro; las gráficas leen esos mismos colores y se actualizan al cambiar de tema.
 
-## Code scaffolding
+## Requisitos
 
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
+- Node.js y npm (`npm@10.9`)
+- Backend corriendo en local (ver [backend](../backend/README.md)) o apuntando a uno desplegado
 
-```bash
-ng generate component component-name
-```
+## Comandos
 
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
+Desde `frontend/`:
 
-```bash
-ng generate --help
-```
+| Comando | Qué hace |
+| --- | --- |
+| `npm install` | Instala dependencias |
+| `npm run start` | Servidor de desarrollo en `http://localhost:4200` |
+| `npm run build` | Compila para producción en `dist/kairos-web` |
+| `ng test` | Pruebas unitarias (Vitest) |
 
-## Building
+## Configuración
 
-To build the project run:
+La URL de la API y los datos de Entra viven en `src/environments/` (`environment.ts` y `environment.prod.ts`). La configuración de rutas de Azure Static Web Apps está en `public/staticwebapp.config.json`.
 
-```bash
-ng build
-```
+## Despliegue
 
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
-
-## Running unit tests
-
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
-
-```bash
-ng e2e
-```
-
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
-
-## Additional Resources
-
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+Se publica en Azure Static Web Apps; los pasos están en la [guía de comandos](../docs/product/comandos_proyecto.md).
