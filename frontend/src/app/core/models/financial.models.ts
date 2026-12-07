@@ -33,6 +33,8 @@ export interface AccountCreate {
 
 export type CardType = 'credit' | 'debit';
 
+export type AccountUpdate = Partial<AccountCreate> & { is_active?: boolean };
+
 export interface PaymentCard {
   id: string;
   bank_id: string;

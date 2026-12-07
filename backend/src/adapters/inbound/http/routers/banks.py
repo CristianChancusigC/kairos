@@ -1,7 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,26 @@ from src.adapters.outbound.persistence.db import get_db
 from src.adapters.outbound.persistence.models.identity import BankModel, UserModel
 
 router = APIRouter(prefix="/banks", tags=["Banks"])
+
+
+def _assert_unique_bank_name(
+    db: Session,
+    user_id: uuid.UUID,
+    name: str,
+    exclude_id: uuid.UUID | None = None,
+) -> None:
+    stmt = select(BankModel).where(
+        BankModel.user_id == user_id,
+        func.lower(BankModel.name) == name.strip().lower(),
+    )
+    if exclude_id:
+        stmt = stmt.where(BankModel.id != exclude_id)
+
+    if db.scalar(stmt.limit(1)):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Ya existe un banco llamado '{name.strip()}'",
+        )
 
 
 @router.get("", response_model=list[BankResponse])
@@ -36,6 +56,7 @@ def create_bank(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> BankModel:
+    _assert_unique_bank_name(db, current_user.id, payload.name)
     bank = BankModel(
         user_id=current_user.id,
         name=payload.name.strip(),
@@ -65,6 +86,7 @@ def update_bank(
         )
 
     if payload.name is not None:
+        _assert_unique_bank_name(db, current_user.id, payload.name, exclude_id=bank.id)
         bank.name = payload.name.strip()
     if payload.country_code is not None:
         bank.country_code = payload.country_code.upper()

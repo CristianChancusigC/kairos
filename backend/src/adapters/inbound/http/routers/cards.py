@@ -1,7 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from src.adapters.inbound.http.auth import get_current_user
@@ -19,6 +19,30 @@ from src.adapters.outbound.persistence.models.identity import (
 )
 
 router = APIRouter(prefix="/cards", tags=["Cards"])
+
+
+def _assert_unique_card(
+    db: Session,
+    user_id: uuid.UUID,
+    bank_id: uuid.UUID,
+    name: str,
+    masked_number: str,
+    exclude_id: uuid.UUID | None = None,
+) -> None:
+    stmt = select(PaymentCardModel).where(
+        PaymentCardModel.user_id == user_id,
+        PaymentCardModel.bank_id == bank_id,
+        (func.lower(PaymentCardModel.masked_number) == masked_number.strip().lower())
+        | (func.lower(PaymentCardModel.name) == name.strip().lower()),
+    )
+    if exclude_id:
+        stmt = stmt.where(PaymentCardModel.id != exclude_id)
+
+    if db.scalar(stmt.limit(1)):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Ya existe una tarjeta con el mismo nombre o número en este banco",
+        )
 
 
 @router.get("", response_model=list[CardResponse])
@@ -63,6 +87,9 @@ def create_card(
                 detail="Cuenta vinculada no encontrada",
             )
 
+    _assert_unique_card(
+        db, current_user.id, payload.bank_id, payload.name, payload.masked_number
+    )
     card = PaymentCardModel(
         user_id=current_user.id,
         bank_id=payload.bank_id,
@@ -110,6 +137,15 @@ def update_card(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Cuenta vinculada no encontrada",
             )
+
+    _assert_unique_card(
+        db,
+        current_user.id,
+        card.bank_id,
+        updates.get("name") or card.name,
+        updates.get("masked_number") or card.masked_number,
+        exclude_id=card.id,
+    )
 
     for field, value in updates.items():
         setattr(card, field, value.strip() if isinstance(value, str) else value)
