@@ -27,7 +27,18 @@ export class AssistantComponent {
   readonly maxChars = 500;
   readonly remainingToday = signal<number | null>(null);
   readonly dailyLimit = signal<number | null>(null);
+  readonly isUnlimited = signal(false);
   readonly isQuotaExceeded = computed(() => this.remainingToday() === 0);
+
+  constructor() {
+    this.api.getAiQuota().subscribe({
+      next: (q) => {
+        this.isUnlimited.set(q.unlimited);
+        this.remainingToday.set(q.remaining);
+        this.dailyLimit.set(q.limit);
+      },
+    });
+  }
   readonly categorizing = signal(false);
   readonly catResult = signal<AutoCategorizeResponse | null>(null);
 

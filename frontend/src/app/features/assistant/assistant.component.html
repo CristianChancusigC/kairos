@@ -6,7 +6,9 @@
         <span class="rounded-full bg-assistant/15 px-2 py-0.5 text-[11px] font-bold text-assistant">IA</span>
         Chat financiero
       </h2>
-      @if (remainingToday() !== null) {
+      @if (isUnlimited()) {
+        <span class="rounded-full bg-assistant/10 px-2.5 py-1 text-xs text-assistant">Consultas ilimitadas</span>
+      } @else if (remainingToday() !== null) {
         <span class="money rounded-full bg-assistant/10 px-2.5 py-1 text-xs text-assistant">
           Consultas restantes hoy: {{ remainingToday() }}@if (dailyLimit() !== null) { / {{ dailyLimit() }} }
         </span>
@@ -24,9 +26,9 @@
               [class]="m.role === 'user' ? 'bg-assistant text-white' : 'border border-line bg-surface'"
             >
               {{ m.text }}
-              @if (m.tools && m.tools.length > 0) {
+              <!-- @if (m.tools && m.tools.length > 0) {
                 <div class="mt-1 text-[11px] text-muted">Herramientas: {{ m.tools.join(', ') }}</div>
-              }
+              } -->
             </div>
           </div>
         }
