@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from src.adapters.inbound.http.auth import get_current_user
 from src.adapters.outbound.ai.provider_adapter import get_ai_provider
-from src.adapters.outbound.ai.rate_limiter import consume_ai_quota
+from src.adapters.outbound.ai.rate_limiter import consume_ai_quota, get_ai_quota_status
 from src.adapters.outbound.persistence.db import get_db
 from src.adapters.outbound.persistence.models.identity import (
     FinancialAccountModel,
@@ -223,6 +223,20 @@ def simulate_purchase(
     )
 
 
+class AIQuotaResponse(BaseModel):
+    unlimited: bool
+    limit: int | None
+    remaining: int | None
+
+
+@router.get("/quota", response_model=AIQuotaResponse)
+def get_quota(
+    current_user: Annotated[UserModel, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict:
+    return get_ai_quota_status(db, str(current_user.id), current_user.ai_unlimited)
+
+
 @router.post("/chat", response_model=ChatResponse)
 def chat_assistant(
     payload: ChatRequest,
@@ -238,7 +252,7 @@ def chat_assistant(
         )
 
     # 2. Validar y descontar 1 petición de la cuota diaria
-    quota = consume_ai_quota(db, str(current_user.id))
+    quota = consume_ai_quota(db, str(current_user.id), current_user.ai_unlimited)
     
     tools = [
         {
