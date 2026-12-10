@@ -71,11 +71,11 @@
         </div>
         <div>
           <label class="field-label" for="sim-amount">Monto ($)</label>
-          <input id="sim-amount" type="number" step="0.01" class="field money" [(ngModel)]="simAmount" name="simAmount" required />
+          <input id="sim-amount" type="number" step="0.01" min="0.01" appNumericOnly class="field money" [(ngModel)]="simAmount" name="simAmount" required />
         </div>
         <div>
           <label class="field-label" for="sim-inst">Cuotas</label>
-          <input id="sim-inst" type="number" min="1" max="36" class="field money" [(ngModel)]="simInstallments" name="simInstallments" required />
+          <input id="sim-inst" type="number" min="1" max="36" appNumericOnly [allowDecimal]="false" class="field money" [(ngModel)]="simInstallments" name="simInstallments" required />
         </div>
         <div class="col-span-2">
           <label class="field-label" for="sim-month">Mes de referencia (opcional)</label>
