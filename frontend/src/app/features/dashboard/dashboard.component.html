@@ -26,13 +26,13 @@
     }
 
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-      <app-stat-card label="Saldo total en cuentas" [value]="money(s.total_accounts_balance)" />
-      <app-stat-card [label]="'Ingresos (' + s.month_year + ')'" [value]="money(s.monthly_income)" tone="income" />
-      <app-stat-card [label]="'Gastos (' + s.month_year + ')'" [value]="money(s.monthly_expenses)" tone="expense" />
-      <app-stat-card label="Flujo neto" [value]="money(s.net_cash_flow)" [tone]="net() >= 0 ? 'income' : 'expense'" />
+      <app-stat-card label="Saldo total en cuentas" [value]="balances.format(s.total_accounts_balance)" />
+      <app-stat-card [label]="'Ingresos (' + s.month_year + ')'" [value]="balances.format(s.monthly_income)" tone="income" />
+      <app-stat-card [label]="'Gastos (' + s.month_year + ')'" [value]="balances.format(s.monthly_expenses)" tone="expense" />
+      <app-stat-card label="Flujo neto" [value]="balances.format(s.net_cash_flow)" [tone]="net() >= 0 ? 'income' : 'expense'" />
       <app-stat-card
         label="Proyección cierre de mes"
-        [value]="money(s.projected_monthly_expenses)"
+        [value]="balances.format(s.projected_monthly_expenses)"
         tone="warning"
         [hint]="'Día ' + s.days_elapsed + ' de ' + s.days_in_month"
       />
