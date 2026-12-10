@@ -1,6 +1,9 @@
 <div class="flex flex-col gap-6">
   <div class="flex flex-wrap items-end justify-between gap-3">
-    <p class="text-sm text-muted">Resumen financiero del mes seleccionado.</p>
+    <div>
+      <h2 class="text-2xl font-extrabold tracking-tight text-fg">¡Hola, {{ userName() }}!</h2>
+      <p class="mt-0.5 text-sm text-muted">Resumen financiero del mes seleccionado.</p>
+    </div>
     <div>
       <label class="field-label" for="dash-month">Mes</label>
       <input id="dash-month" type="month" class="field" [ngModel]="store.selectedMonth()" (ngModelChange)="store.setMonth($event)" />
