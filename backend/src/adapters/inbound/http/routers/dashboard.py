@@ -1,4 +1,5 @@
 import calendar
+import uuid
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated
@@ -18,6 +19,7 @@ from src.adapters.inbound.http.schemas.dashboard import (
 from src.adapters.outbound.persistence.db import get_db
 from src.adapters.outbound.persistence.models.identity import (
     FinancialAccountModel,
+    PaymentCardModel,
     UserModel,
 )
 from src.adapters.outbound.persistence.models.planning import (
@@ -37,55 +39,149 @@ def _q2(value: Decimal) -> Decimal:
     return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def _month_bounds(month_year: str) -> tuple[date, date, int]:
+    year, month = map(int, month_year.split("-"))
+    days_in_month = calendar.monthrange(year, month)[1]
+    return date(year, month, 1), date(year, month, days_in_month), days_in_month
+
+
+def _build_scope_conditions(
+    db: Session,
+    user_id: uuid.UUID,
+    bank_id: uuid.UUID | None,
+    account_id: uuid.UUID | None,
+) -> tuple[list, bool]:
+    """Devuelve condiciones SQLAlchemy para filtrar movimientos por banco/cuenta y si el alcance está vacío."""
+    if account_id is not None:
+        acc_stmt = select(FinancialAccountModel.id).where(
+            FinancialAccountModel.user_id == user_id,
+            FinancialAccountModel.id == account_id,
+        )
+        if bank_id is not None:
+            acc_stmt = acc_stmt.where(FinancialAccountModel.bank_id == bank_id)
+
+        if db.scalar(acc_stmt) is None:
+            return [], True
+
+        linked_card_ids = list(
+            db.scalars(
+                select(PaymentCardModel.id).where(
+                    PaymentCardModel.user_id == user_id,
+                    PaymentCardModel.linked_account_id == account_id,
+                )
+            ).all()
+        )
+        if linked_card_ids:
+            return [
+                or_(
+                    TransactionModel.account_id == account_id,
+                    TransactionModel.card_id.in_(linked_card_ids),
+                )
+            ], False
+        return [TransactionModel.account_id == account_id], False
+
+    if bank_id is not None:
+        bank_account_ids = list(
+            db.scalars(
+                select(FinancialAccountModel.id).where(
+                    FinancialAccountModel.user_id == user_id,
+                    FinancialAccountModel.bank_id == bank_id,
+                )
+            ).all()
+        )
+        bank_card_ids = list(
+            db.scalars(
+                select(PaymentCardModel.id).where(
+                    PaymentCardModel.user_id == user_id,
+                    PaymentCardModel.bank_id == bank_id,
+                )
+            ).all()
+        )
+        parts = []
+        if bank_account_ids:
+            parts.append(TransactionModel.account_id.in_(bank_account_ids))
+        if bank_card_ids:
+            parts.append(TransactionModel.card_id.in_(bank_card_ids))
+        if not parts:
+            return [], True
+        return [or_(*parts)], False
+
+    return [], False
+
+
 @router.get("/summary", response_model=DashboardSummaryResponse)
 def get_dashboard_summary(
     current_user: Annotated[UserModel, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     month_year: str | None = Query(
-        default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"
+        default=None, pattern=r"^(all|\d{4}-(0[1-9]|1[0-2]))$"
     ),
+    bank_id: uuid.UUID | None = Query(default=None),
+    account_id: uuid.UUID | None = Query(default=None),
 ) -> DashboardSummaryResponse:
     today = date.today()
-    target_month = month_year or today.strftime("%Y-%m")
-    year, month = map(int, target_month.split("-"))
+    current_month = today.strftime("%Y-%m")
+    is_all_time = month_year == "all"
+    target_month = "all" if is_all_time else (month_year or current_month)
+    budgets_month = current_month if is_all_time else target_month
 
-    days_in_month = calendar.monthrange(year, month)[1]
-    start_date = date(year, month, 1)
-    end_date = date(year, month, days_in_month)
-
-    if year == today.year and month == today.month:
-        days_elapsed = max(today.day, 1)
-    elif end_date < today:
-        days_elapsed = days_in_month
-    else:
+    if is_all_time:
+        start_date = None
+        end_date = None
+        days_in_month = 0
         days_elapsed = 0
+    else:
+        start_date, end_date, days_in_month = _month_bounds(target_month)
+        year, month = map(int, target_month.split("-"))
+        if year == today.year and month == today.month:
+            days_elapsed = max(today.day, 1)
+        elif end_date < today:
+            days_elapsed = days_in_month
+        else:
+            days_elapsed = 0
 
-    # 1. Saldo total en cuentas activas
-    total_balance = db.scalar(
-        select(func.coalesce(func.sum(FinancialAccountModel.current_balance), 0)).where(
-            FinancialAccountModel.user_id == current_user.id,
-            FinancialAccountModel.is_active.is_(True),
-        )
-    ) or Decimal("0.00")
-
-    # 2. Ingresos y gastos del mes (excluye transfer_in / transfer_out)
-    monthly_txs = list(
-        db.scalars(
-            select(TransactionModel).where(
-                TransactionModel.user_id == current_user.id,
-                TransactionModel.transaction_date >= start_date,
-                TransactionModel.transaction_date <= end_date,
-                TransactionModel.transaction_type.in_([TransactionType.INCOME, TransactionType.EXPENSE]),
-            )
-        ).all()
+    # 1. Saldo total en cuentas activas (global o filtrado por banco/cuenta)
+    balance_stmt = select(
+        func.coalesce(func.sum(FinancialAccountModel.current_balance), 0)
+    ).where(
+        FinancialAccountModel.user_id == current_user.id,
+        FinancialAccountModel.is_active.is_(True),
     )
+    if bank_id is not None:
+        balance_stmt = balance_stmt.where(FinancialAccountModel.bank_id == bank_id)
+    if account_id is not None:
+        balance_stmt = balance_stmt.where(FinancialAccountModel.id == account_id)
+
+    total_balance = db.scalar(balance_stmt) or Decimal("0.00")
+
+    # 2. Ingresos y gastos del periodo (mes específico o histórico completo)
+    scope_conditions, empty_scope = _build_scope_conditions(
+        db, current_user.id, bank_id, account_id
+    )
+
+    tx_stmt = select(TransactionModel).where(
+        TransactionModel.user_id == current_user.id,
+        TransactionModel.transaction_type.in_(
+            [TransactionType.INCOME, TransactionType.EXPENSE]
+        ),
+        *scope_conditions,
+    )
+    if start_date is not None and end_date is not None:
+        tx_stmt = tx_stmt.where(
+            TransactionModel.transaction_date >= start_date,
+            TransactionModel.transaction_date <= end_date,
+        )
+
+    period_txs = [] if empty_scope else list(db.scalars(tx_stmt).all())
 
     monthly_income = Decimal("0.00")
     monthly_expenses = Decimal("0.00")
     spent_by_category: dict = {}
     uncategorized_spent = Decimal("0.00")
+    distinct_months: set[str] = set()
 
-    for tx in monthly_txs:
+    for tx in period_txs:
+        distinct_months.add(tx.transaction_date.strftime("%Y-%m"))
         if tx.transaction_type == TransactionType.INCOME:
             monthly_income += tx.amount
         elif tx.transaction_type == TransactionType.EXPENSE:
@@ -99,21 +195,46 @@ def get_dashboard_summary(
 
     net_cash_flow = monthly_income - monthly_expenses
 
-    if days_elapsed > 0:
-        daily_avg = monthly_expenses / Decimal(days_elapsed)
-        projected_expenses = _q2(daily_avg * Decimal(days_in_month))
+    if is_all_time:
+        months_covered = len(distinct_months)
+        projected_expenses = (
+            _q2(monthly_expenses / Decimal(months_covered))
+            if months_covered > 0
+            else Decimal("0.00")
+        )
     else:
-        projected_expenses = Decimal("0.00")
+        months_covered = 1
+        if days_elapsed > 0:
+            daily_avg = monthly_expenses / Decimal(days_elapsed)
+            projected_expenses = _q2(daily_avg * Decimal(days_in_month))
+        else:
+            projected_expenses = Decimal("0.00")
 
-    # 3. Presupuestos del mes + alertas
+    # 3. Presupuestos del mes (en modo histórico se evalúan contra el mes actual) + alertas
     budgets = list(
         db.scalars(
             select(BudgetModel).where(
                 BudgetModel.user_id == current_user.id,
-                BudgetModel.month_year == target_month,
+                BudgetModel.month_year == budgets_month,
             )
         ).all()
     )
+
+    if is_all_time:
+        b_start, b_end, _ = _month_bounds(budgets_month)
+        budget_spent_by_category: dict = {}
+        for tx in period_txs:
+            if (
+                tx.transaction_type == TransactionType.EXPENSE
+                and tx.category_id
+                and b_start <= tx.transaction_date <= b_end
+            ):
+                budget_spent_by_category[tx.category_id] = (
+                    budget_spent_by_category.get(tx.category_id, Decimal("0.00"))
+                    + tx.amount
+                )
+    else:
+        budget_spent_by_category = spent_by_category
 
     categories = {
         c.id: c.name
@@ -164,9 +285,13 @@ def get_dashboard_summary(
     alerts: list[AlertItem] = []
 
     for b in budgets:
-        spent = spent_by_category.get(b.category_id, Decimal("0.00"))
+        spent = budget_spent_by_category.get(b.category_id, Decimal("0.00"))
         remaining = b.limit_amount - spent
-        pct = _q2((spent / b.limit_amount) * Decimal(100)) if b.limit_amount > 0 else Decimal("0.00")
+        pct = (
+            _q2((spent / b.limit_amount) * Decimal(100))
+            if b.limit_amount > 0
+            else Decimal("0.00")
+        )
         cat_name = categories.get(b.category_id, "Sin categoría")
 
         if pct >= Decimal("100.00"):
@@ -174,7 +299,7 @@ def get_dashboard_summary(
             alerts.append(
                 AlertItem(
                     severity="critical",
-                    title=f"Presupuesto excedido: {cat_name}",
+                    title=f"Presupuesto excedido ({budgets_month}): {cat_name}",
                     message=f"Has gastado ${spent:.2f} de ${b.limit_amount:.2f} ({pct}%).",
                 )
             )
@@ -183,7 +308,7 @@ def get_dashboard_summary(
             alerts.append(
                 AlertItem(
                     severity="warning",
-                    title=f"Presupuesto al {pct}%: {cat_name}",
+                    title=f"Presupuesto al {pct}% ({budgets_month}): {cat_name}",
                     message=f"Llevas ${spent:.2f} de ${b.limit_amount:.2f}. Quedan ${remaining:.2f}.",
                 )
             )
@@ -203,7 +328,7 @@ def get_dashboard_summary(
             )
         )
 
-    if monthly_income > 0 and projected_expenses > monthly_income:
+    if not is_all_time and monthly_income > 0 and projected_expenses > monthly_income:
         alerts.append(
             AlertItem(
                 severity="warning",
@@ -215,7 +340,7 @@ def get_dashboard_summary(
             )
         )
 
-    # 4. Objetivos financieros
+    # 4. Objetivos financieros (siempre globales acumulados)
     goals = list(
         db.scalars(
             select(FinancialGoalModel)
@@ -228,7 +353,10 @@ def get_dashboard_summary(
     for g in goals:
         remaining_goal = max(g.target_amount - g.current_amount, Decimal("0.00"))
         pct_goal = (
-            min(_q2((g.current_amount / g.target_amount) * Decimal(100)), Decimal("100.00"))
+            min(
+                _q2((g.current_amount / g.target_amount) * Decimal(100)),
+                Decimal("100.00"),
+            )
             if g.target_amount > 0
             else Decimal("0.00")
         )
@@ -248,6 +376,8 @@ def get_dashboard_summary(
 
     return DashboardSummaryResponse(
         month_year=target_month,
+        budgets_month=budgets_month,
+        months_covered=months_covered,
         total_accounts_balance=_q2(Decimal(total_balance)),
         monthly_income=_q2(monthly_income),
         monthly_expenses=_q2(monthly_expenses),

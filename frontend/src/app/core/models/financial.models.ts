@@ -172,6 +172,8 @@ export interface CategoryBreakdownItem {
 
 export interface DashboardSummary {
   month_year: string;
+  budgets_month?: string;
+  months_covered?: number;
   total_accounts_balance: string;
   monthly_income: string;
   monthly_expenses: string;

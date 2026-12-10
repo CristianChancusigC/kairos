@@ -32,7 +32,22 @@ export class AccountsComponent {
   readonly dialog = signal<Dialog>(null);
   readonly editingId = signal<string | null>(null);
   readonly saving = signal(false);
+  readonly selectedBankId = signal('');
   readonly bankNames = computed(() => new Map(this.store.banks().map((b) => [b.id, b.name])));
+  readonly selectedBankName = computed(() => {
+    const id = this.selectedBankId();
+    return id ? (this.bankNames().get(id) ?? null) : null;
+  });
+  readonly filteredAccounts = computed(() => {
+    const bankId = this.selectedBankId();
+    const list = this.store.accounts();
+    return bankId ? list.filter((a) => a.bank_id === bankId) : list;
+  });
+  readonly filteredCards = computed(() => {
+    const bankId = this.selectedBankId();
+    const list = this.store.cards();
+    return bankId ? list.filter((c) => c.bank_id === bankId) : list;
+  });
 
   bankName = '';
   bankCountry = 'EC';
@@ -60,9 +75,16 @@ export class AccountsComponent {
     this.store.ensureLoaded();
   }
 
+  toggleBankFilter(bankId: string): void {
+    this.selectedBankId.update((current) => (current === bankId ? '' : bankId));
+  }
+
   open(kind: 'bank' | 'account' | 'card'): void {
     this.editingId.set(null);
     this.resetForms();
+    const activeBank = this.selectedBankId();
+    if (kind === 'account' && activeBank) this.accBankId = activeBank;
+    if (kind === 'card' && activeBank) this.cardBankId = activeBank;
     this.dialog.set(kind);
   }
 
@@ -150,7 +172,10 @@ export class AccountsComponent {
       confirmLabel: 'Eliminar',
       destructive: true,
     });
-    if (ok) this.run(this.api.deleteBank(bank.id), 'Banco eliminado', 'Error al eliminar banco');
+    if (ok) {
+      if (this.selectedBankId() === bank.id) this.selectedBankId.set('');
+      this.run(this.api.deleteBank(bank.id), 'Banco eliminado', 'Error al eliminar banco');
+    }
   }
 
   async removeCard(card: PaymentCard): Promise<void> {
