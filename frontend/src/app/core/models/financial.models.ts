@@ -211,6 +211,18 @@ export interface PurchaseSimulationResponse {
   projected_net_cash_flow: string;
   risk_level: 'low' | 'medium' | 'high';
   recommendation: string;
+  reference_basis?: string;
+  reference_income?: string;
+  reference_expenses?: string;
+  months_analyzed?: number;
+  planned_purchase_month?: string;
+  months_until_purchase?: number;
+  projected_balance_at_purchase?: string;
+}
+
+export interface ChatHistoryItem {
+  role: 'user' | 'assistant';
+  content: string;
 }
 
 export interface ChatResponse {
