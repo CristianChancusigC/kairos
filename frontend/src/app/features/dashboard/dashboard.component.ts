@@ -31,6 +31,7 @@ export class DashboardComponent {
   protected readonly money = formatMoney;
   protected readonly periods = PERIODS;
 
+  readonly userName = this.store.displayName;
   readonly summary = this.store.summary;
   readonly net = computed(() => Number(this.summary()?.net_cash_flow ?? 0));
   readonly period = signal<Period>('6M');
