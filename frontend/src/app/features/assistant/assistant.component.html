@@ -6,18 +6,30 @@
         <span class="rounded-full bg-assistant/15 px-2 py-0.5 text-[11px] font-bold text-assistant">IA</span>
         Chat financiero
       </h2>
-      @if (isUnlimited()) {
-        <span class="rounded-full bg-assistant/10 px-2.5 py-1 text-xs text-assistant">Consultas ilimitadas</span>
-      } @else if (remainingToday() !== null) {
-        <span class="money rounded-full bg-assistant/10 px-2.5 py-1 text-xs text-assistant">
-          Consultas restantes hoy: {{ remainingToday() }}@if (dailyLimit() !== null) { / {{ dailyLimit() }} }
-        </span>
-      }
+      <div class="flex flex-wrap items-center gap-2">
+        @if (messages().length > 0) {
+          <button
+            type="button"
+            class="btn btn-ghost !px-2 !py-1 text-xs text-muted hover:text-fg"
+            [disabled]="chatting()"
+            (click)="clearChat()"
+          >
+            Limpiar chat
+          </button>
+        }
+        @if (isUnlimited()) {
+          <span class="rounded-full bg-assistant/10 px-2.5 py-1 text-xs text-assistant">Consultas ilimitadas</span>
+        } @else if (remainingToday() !== null) {
+          <span class="money rounded-full bg-assistant/10 px-2.5 py-1 text-xs text-assistant">
+            Consultas restantes hoy: {{ remainingToday() }}@if (dailyLimit() !== null) { / {{ dailyLimit() }} }
+          </span>
+        }
+      </div>
     </div>
 
     <div class="mt-4 flex h-[360px] flex-col gap-3 overflow-y-auto rounded-xl border border-line bg-canvas p-3" aria-live="polite">
       @if (messages().length === 0) {
-        <p class="m-auto max-w-xs text-center text-sm text-muted">Pregunta sobre tus saldos, gastos del mes, presupuestos o metas.</p>
+        <p class="m-auto max-w-xs text-center text-sm text-muted">Pregunta sobre tus bancos, cuentas, gastos por categoría, movimientos recientes, presupuestos o metas.</p>
       } @else {
         @for (m of messages(); track $index) {
           <div class="flex" [class.justify-end]="m.role === 'user'">
@@ -69,17 +81,54 @@
           <label class="field-label" for="sim-item">Artículo</label>
           <input id="sim-item" class="field" [(ngModel)]="simItem" name="simItem" placeholder="Ej: Laptop, Celular" required />
         </div>
-        <div>
-          <label class="field-label" for="sim-amount">Monto ($)</label>
-          <input id="sim-amount" type="number" step="0.01" min="0.01" appNumericOnly class="field money" [(ngModel)]="simAmount" name="simAmount" required />
+        <div [class]="simPaymentMode === 'installments' ? '' : 'col-span-2'">
+          <label class="field-label" for="sim-amount">Precio ($)</label>
+          <input id="sim-amount" type="number" step="0.01" min="0.01" appNumericOnly class="field money" [(ngModel)]="simAmount" name="simAmount" placeholder="Ej: 250" required />
         </div>
-        <div>
-          <label class="field-label" for="sim-inst">Cuotas</label>
-          <input id="sim-inst" type="number" min="1" max="36" appNumericOnly [allowDecimal]="false" class="field money" [(ngModel)]="simInstallments" name="simInstallments" required />
+        @if (simPaymentMode === 'installments') {
+          <div>
+            <label class="field-label" for="sim-inst">Meses a diferir</label>
+            <input id="sim-inst" type="number" min="2" max="36" appNumericOnly [allowDecimal]="false" class="field money" [(ngModel)]="simInstallments" name="simInstallments" required />
+          </div>
+        }
+        <div class="col-span-2">
+          <span class="field-label">Forma de pago</span>
+          <div class="grid grid-cols-2 gap-1.5 rounded-xl border border-line bg-canvas p-1" role="radiogroup" aria-label="Forma de pago">
+            <button
+              type="button"
+              role="radio"
+              class="rounded-lg px-2.5 py-1.5 text-xs font-semibold transition"
+              [class]="simPaymentMode === 'cash' ? 'bg-surface text-fg shadow-xs' : 'text-muted hover:text-fg'"
+              [attr.aria-checked]="simPaymentMode === 'cash'"
+              (click)="simPaymentMode = 'cash'"
+            >
+              De contado (1 pago)
+            </button>
+            <button
+              type="button"
+              role="radio"
+              class="rounded-lg px-2.5 py-1.5 text-xs font-semibold transition"
+              [class]="simPaymentMode === 'installments' ? 'bg-surface text-fg shadow-xs' : 'text-muted hover:text-fg'"
+              [attr.aria-checked]="simPaymentMode === 'installments'"
+              (click)="simPaymentMode = 'installments'"
+            >
+              Diferido (cuotas)
+            </button>
+          </div>
         </div>
         <div class="col-span-2">
-          <label class="field-label" for="sim-month">Mes de referencia (opcional)</label>
-          <input id="sim-month" type="month" class="field" [(ngModel)]="simMonth" name="simMonth" />
+          <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
+            <label class="text-xs font-medium text-muted" for="sim-month">
+              ¿Cuándo piensas comprar? <span class="font-normal">(vacío = este mes)</span>
+            </label>
+            <div class="flex items-center gap-1 text-[11px]">
+              <button type="button" class="rounded-md px-1.5 py-0.5 font-semibold text-muted hover:bg-canvas hover:text-fg" (click)="setSimOffsetMonths(0)">Este mes</button>
+              <button type="button" class="rounded-md px-1.5 py-0.5 font-semibold text-muted hover:bg-canvas hover:text-fg" (click)="setSimOffsetMonths(1)">+1 mes</button>
+              <button type="button" class="rounded-md px-1.5 py-0.5 font-semibold text-muted hover:bg-canvas hover:text-fg" (click)="setSimOffsetMonths(3)">+3 meses</button>
+              <button type="button" class="rounded-md px-1.5 py-0.5 font-semibold text-muted hover:bg-canvas hover:text-fg" (click)="setSimOffsetMonths(6)">+6 meses</button>
+            </div>
+          </div>
+          <input id="sim-month" type="month" [min]="currentMonth" class="field" [(ngModel)]="simMonth" name="simMonth" />
         </div>
         <button type="submit" class="btn btn-ai col-span-2" [disabled]="simulating()">
           {{ simulating() ? 'Simulando...' : 'Simular' }}
@@ -89,17 +138,55 @@
       @if (simResult(); as sim) {
         <div class="mt-4 rounded-xl border p-3 text-sm" [class]="riskClass(sim.risk_level)">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <strong>{{ sim.item_name }} · {{ money(sim.total_amount) }} en {{ sim.installments }} cuota(s)</strong>
+            <strong>
+              {{ sim.item_name }} · {{ money(sim.total_amount) }}
+              @if (sim.installments > 1) {
+                en {{ sim.installments }} cuotas
+              } @else {
+                (de contado)
+              }
+            </strong>
             <span class="text-xs font-bold uppercase">Riesgo {{ riskLabel(sim.risk_level) }}</span>
           </div>
-          <dl class="money mt-2 grid grid-cols-1 gap-1 text-xs sm:grid-cols-3">
-            <div><dt class="text-muted">Impacto mensual</dt><dd class="font-bold">{{ money(sim.monthly_impact) }}</dd></div>
-            <div><dt class="text-muted">Saldo tras 1ra cuota</dt><dd class="font-bold">{{ money(sim.balance_after_first_payment) }}</dd></div>
-            <div><dt class="text-muted">Flujo proyectado</dt><dd class="font-bold">{{ money(sim.projected_net_cash_flow) }}</dd></div>
+          @if (sim.reference_basis) {
+            <p class="money mt-1 text-xs text-muted">
+              @if ((sim.months_until_purchase ?? 0) > 0 && sim.planned_purchase_month) {
+                Compra planeada: <strong>{{ sim.planned_purchase_month }}</strong> (en {{ sim.months_until_purchase }} {{ sim.months_until_purchase === 1 ? 'mes' : 'meses' }}) ·
+              } @else {
+                Compra este mes ·
+              }
+              Base: {{ sim.reference_basis }}
+              @if (sim.reference_income !== undefined && sim.reference_expenses !== undefined) {
+                (Ingresos {{ money(sim.reference_income) }} · Gastos {{ money(sim.reference_expenses) }})
+              }
+            </p>
+          }
+          <dl class="money mt-2 grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
+            <div>
+              <dt class="text-muted">{{ sim.installments > 1 ? 'Cuota mensual' : 'Pago único' }}</dt>
+              <dd class="font-bold">{{ money(sim.monthly_impact) }}</dd>
+            </div>
+            @if ((sim.months_until_purchase ?? 0) > 0 && sim.projected_balance_at_purchase !== undefined) {
+              <div>
+                <dt class="text-muted">Saldo estimado ese mes</dt>
+                <dd class="font-bold">{{ money(sim.projected_balance_at_purchase) }}</dd>
+              </div>
+            } @else {
+              <div>
+                <dt class="text-muted">{{ sim.installments > 1 ? 'Saldo tras 1ra cuota' : 'Saldo tras la compra' }}</dt>
+                <dd class="font-bold">{{ money(sim.balance_after_first_payment) }}</dd>
+              </div>
+            }
+            <div><dt class="text-muted">Flujo mensual proyectado</dt><dd class="font-bold">{{ money(sim.projected_net_cash_flow) }}</dd></div>
           </dl>
+          @if ((sim.months_until_purchase ?? 0) > 0) {
+            <p class="money mt-1 text-xs text-muted">
+              Saldo hoy: {{ money(sim.current_total_balance) }} → {{ sim.installments > 1 ? 'tras 1ra cuota' : 'tras la compra' }} en {{ sim.planned_purchase_month }}: <strong>{{ money(sim.balance_after_first_payment) }}</strong>
+            </p>
+          }
           <p class="mt-2">{{ sim.recommendation }}</p>
           <div class="mt-3 h-44 rounded-lg bg-surface p-2">
-            <app-bar-chart [labels]="simLabels" [series]="simSeries()" [showLegend]="true" ariaLabel="Saldo y flujo actual contra proyectado tras la compra" />
+            <app-bar-chart [labels]="simLabels()" [series]="simSeries()" [showLegend]="true" ariaLabel="Saldo y flujo actual contra proyectado tras la compra" />
           </div>
         </div>
       }

@@ -1,6 +1,10 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import type { AutoCategorizeResponse, PurchaseSimulationResponse } from '../../core/models/financial.models';
+import type {
+  AutoCategorizeResponse,
+  ChatHistoryItem,
+  PurchaseSimulationResponse,
+} from '../../core/models/financial.models';
 import { FinancialApiService } from '../../core/services/financial-api.service';
 import { FinanceStore } from '../../core/state/finance.store';
 import { ToastService } from '../../core/ui/toast.service';
@@ -43,20 +47,35 @@ export class AssistantComponent {
   readonly categorizing = signal(false);
   readonly catResult = signal<AutoCategorizeResponse | null>(null);
 
+  readonly currentMonth = new Date().toISOString().slice(0, 7);
   simItem = '';
   simAmount: number | null = null;
-  simInstallments = 1;
+  simPaymentMode: 'cash' | 'installments' = 'cash';
+  simInstallments = 3;
   simMonth = '';
   readonly simulating = signal(false);
   readonly simResult = signal<PurchaseSimulationResponse | null>(null);
-  readonly simLabels = ['Saldo', 'Flujo neto mensual'];
+  readonly simLabels = computed(() => {
+    const s = this.simResult();
+    return s && (s.months_until_purchase ?? 0) > 0
+      ? ['Saldo al mes de compra', 'Flujo neto mensual']
+      : ['Saldo', 'Flujo neto mensual'];
+  });
   readonly simSeries = computed<BarSeries[]>(() => {
     const s = this.simResult();
     if (!s) return [];
+    const baseBalance =
+      (s.months_until_purchase ?? 0) > 0 && s.projected_balance_at_purchase !== undefined
+        ? Number(s.projected_balance_at_purchase)
+        : Number(s.current_total_balance);
     return [
-      { label: 'Actual', data: [Number(s.current_total_balance), Number(s.current_net_cash_flow)], color: 'primary' },
       {
-        label: 'Proyectado',
+        label: (s.months_until_purchase ?? 0) > 0 ? 'Antes de comprar' : 'Actual',
+        data: [baseBalance, Number(s.current_net_cash_flow)],
+        color: 'primary',
+      },
+      {
+        label: s.installments > 1 ? 'Tras 1ra cuota' : 'Tras la compra',
         data: [Number(s.balance_after_first_payment), Number(s.projected_net_cash_flow)],
         color: 'ai',
         dashed: true,
@@ -99,15 +118,27 @@ export class AssistantComponent {
     });
   }
 
+  setSimOffsetMonths(offset: number): void {
+    if (offset <= 0) {
+      this.simMonth = '';
+      return;
+    }
+    const now = new Date();
+    const target = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+    this.simMonth = `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}`;
+  }
+
   runSimulation(): void {
     if (!this.simItem.trim() || !this.simAmount || this.simAmount <= 0) return;
+    const installments =
+      this.simPaymentMode === 'installments' ? Math.max(2, Math.min(36, this.simInstallments || 2)) : 1;
     this.simulating.set(true);
 
     this.api
       .simulatePurchase({
         item_name: this.simItem.trim(),
         amount: this.simAmount,
-        installments: this.simInstallments || 1,
+        installments,
         month_year: this.simMonth || undefined,
       })
       .subscribe({
@@ -122,15 +153,24 @@ export class AssistantComponent {
       });
   }
 
+  clearChat(): void {
+    if (this.chatting()) return;
+    this.messages.set([]);
+  }
+
   sendMessage(): void {
     const text = this.chatInput.trim();
     if (!text || text.length > this.maxChars || this.isQuotaExceeded()) return;
+
+    const history: ChatHistoryItem[] = this.messages()
+      .slice(-6)
+      .map((m) => ({ role: m.role, content: m.text }));
 
     this.messages.update((list) => [...list, { role: 'user', text }]);
     this.chatInput = '';
     this.chatting.set(true);
 
-    this.api.chatWithAssistant(text).subscribe({
+    this.api.chatWithAssistant(text, history).subscribe({
       next: (res) => {
         this.messages.update((list) => [...list, { role: 'assistant', text: res.reply, tools: res.tools_used }]);
         if (res.remaining_today !== undefined) this.remainingToday.set(res.remaining_today);

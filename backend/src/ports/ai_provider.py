@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from datetime import date
 from typing import Any, Protocol
 
 
@@ -20,6 +21,8 @@ class AIProviderPort(Protocol):
         user_message: str,
         tools: list[dict[str, Any]],
         tool_executor: Callable[[str, dict[str, Any]], dict[str, Any]],
+        history: list[dict[str, str]] | None = None,
+        today: date | None = None,
     ) -> tuple[str, list[str]]:
         """Ejecuta el ciclo de chat con tool-calling y devuelve (respuesta_final, tools_usadas)."""
         ...

@@ -12,6 +12,7 @@ import type {
   CardCreate,
   Category,
   CategoryCreate,
+  ChatHistoryItem,
   ChatResponse,
   DashboardSummary,
   FinancialAccount,
@@ -186,8 +187,8 @@ export class FinancialApiService {
     );
   }
 
-  chatWithAssistant(message: string): Observable<ChatResponse> {
-    return this.http.post<ChatResponse>(`${this.apiUrl}/ai/chat`, { message });
+  chatWithAssistant(message: string, history: ChatHistoryItem[] = []): Observable<ChatResponse> {
+    return this.http.post<ChatResponse>(`${this.apiUrl}/ai/chat`, { message, history });
   }
 
   getAiQuota() {

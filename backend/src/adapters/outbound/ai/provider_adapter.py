@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable
+from datetime import date
 from typing import Any, ClassVar
 
 from openai import AzureOpenAI, OpenAI
@@ -7,10 +8,13 @@ from openai import AzureOpenAI, OpenAI
 from src.adapters.outbound.ai.prompts import (
     ADVISE_PURCHASE_SYSTEM_PROMPT,
     CATEGORIZE_SYSTEM_PROMPT,
-    CHAT_SYSTEM_PROMPT,
+    build_chat_system_prompt,
 )
 from src.config import settings
 from src.ports.ai_provider import AIProviderPort
+
+MAX_HISTORY_MESSAGES = 6
+MAX_HISTORY_CHARS = 400
 
 
 class OpenAICompatibleAIAdapter:
@@ -70,11 +74,21 @@ class OpenAICompatibleAIAdapter:
         user_message: str,
         tools: list[dict[str, Any]],
         tool_executor: Callable[[str, dict[str, Any]], dict[str, Any]],
+        history: list[dict[str, str]] | None = None,
+        today: date | None = None,
     ) -> tuple[str, list[str]]:
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": CHAT_SYSTEM_PROMPT},
-            {"role": "user", "content": user_message},
+            {"role": "system", "content": build_chat_system_prompt(today)},
         ]
+
+        if history:
+            for entry in history[-MAX_HISTORY_MESSAGES:]:
+                role = entry.get("role")
+                content = str(entry.get("content", "")).strip()
+                if role in {"user", "assistant"} and content:
+                    messages.append({"role": role, "content": content[:MAX_HISTORY_CHARS]})
+
+        messages.append({"role": "user", "content": user_message})
         used_tools: list[str] = []
 
         for _ in range(3):
@@ -93,7 +107,12 @@ class OpenAICompatibleAIAdapter:
             messages.append(msg.model_dump(exclude_none=True))
             for tc in msg.tool_calls:
                 fn_name = tc.function.name
-                fn_args = json.loads(tc.function.arguments or "{}")
+                try:
+                    fn_args = json.loads(tc.function.arguments or "{}")
+                    if not isinstance(fn_args, dict):
+                        fn_args = {}
+                except json.JSONDecodeError:
+                    fn_args = {}
                 tool_result = tool_executor(fn_name, fn_args)
                 used_tools.append(fn_name)
                 messages.append(
@@ -150,20 +169,21 @@ class MockAIAdapter:
         item = simulation_context["item_name"]
         monthly_impact = simulation_context["monthly_impact"]
         risk = simulation_context["risk_level"]
+        basis = simulation_context.get("reference_basis", "tu historial")
 
         if risk == "high":
             return (
                 f"Riesgo alto para '{item}': el impacto mensual de ${monthly_impact} "
-                "compromete tu flujo de caja o supera tu saldo disponible. Conviene postergar la compra."
+                f"compromete tu liquidez o supera tu capacidad según {basis}. Conviene postergar la compra."
             )
         if risk == "medium":
             return (
-                f"Riesgo moderado para '{item}': puedes cubrir ${monthly_impact}/mes, "
-                "pero reducirá tu margen de ahorro mensual. Evalúa diferirlo o ajustar otros gastos."
+                f"Riesgo moderado para '{item}': puedes cubrir ${monthly_impact}/mes con tu saldo, "
+                f"pero reduce tu margen mensual ({basis}). Evalúa diferirlo o ajustar otros gastos."
             )
         return (
             f"Compra viable para '{item}': el impacto de ${monthly_impact}/mes "
-            "se mantiene dentro de tu liquidez y flujo mensual actual."
+            f"se mantiene dentro de tu saldo disponible y capacidad mensual ({basis})."
         )
 
     def chat_with_tools(
@@ -171,15 +191,17 @@ class MockAIAdapter:
         user_message: str,
         tools: list[dict[str, Any]],
         tool_executor: Callable[[str, dict[str, Any]], dict[str, Any]],
+        history: list[dict[str, str]] | None = None,
+        today: date | None = None,
     ) -> tuple[str, list[str]]:
-        summary = tool_executor("get_monthly_summary", {})
+        summary = tool_executor("get_financial_summary", {})
         reply = (
             f"[Modo Mock] Recibí tu consulta: '{user_message}'. "
             f"Tu saldo total actual es ${summary['total_accounts_balance']}, "
-            f"con ingresos de ${summary['monthly_income']} y gastos de ${summary['monthly_expenses']} "
-            f"en {summary['month_year']} (flujo neto: ${summary['net_cash_flow']})."
+            f"con ingresos de ${summary['period_income']} y gastos de ${summary['period_expenses']} "
+            f"en {summary['period']} (flujo neto: ${summary['period_net_flow']})."
         )
-        return reply, ["get_monthly_summary"]
+        return reply, ["get_financial_summary"]
 
 
 def get_ai_provider() -> AIProviderPort:
