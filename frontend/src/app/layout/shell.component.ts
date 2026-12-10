@@ -1,12 +1,14 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { AuthService } from '../core/auth/auth.service';
 import { HealthService } from '../core/services/health.service';
 import { FinanceStore } from '../core/state/finance.store';
 import { ThemeMode, ThemeService } from '../core/ui/theme.service';
+import { ToastService } from '../core/ui/toast.service';
 import { ConfirmDialogComponent } from '../shared/components/confirm-dialog/confirm-dialog.component';
 import { IconComponent } from '../shared/components/icon/icon.component';
 import { ModalComponent } from '../shared/components/modal/modal.component';
@@ -23,6 +25,7 @@ interface NavItem {
   selector: 'app-shell',
   imports: [
     NgTemplateOutlet,
+    FormsModule,
     RouterOutlet,
     RouterLink,
     RouterLinkActive,
@@ -38,15 +41,18 @@ export class ShellComponent {
   protected readonly theme = inject(ThemeService);
   protected readonly health = inject(HealthService);
   protected readonly store = inject(FinanceStore);
+  private readonly toast = inject(ToastService);
   private readonly router = inject(Router);
 
   constructor() {
-    void this.health.waitUntilReady();
+    void this.initBackendConnection();
   }
 
   readonly collapsed = signal(false);
   readonly drawerOpen = signal(false);
   readonly settingsOpen = signal(false);
+  readonly profileName = signal('');
+  readonly savingProfile = signal(false);
 
   readonly themeOptions: { mode: ThemeMode; label: string; icon: string }[] = [
     {
@@ -76,17 +82,54 @@ export class ShellComponent {
   );
 
   readonly title = computed(() => this.nav.find((n) => this.url().startsWith(n.path))?.label ?? 'Kairos');
-  readonly userName = computed(() => this.auth.account()?.name ?? 'Usuario');
+  readonly userName = this.store.displayName;
+  readonly userEmail = this.store.userEmail;
   readonly initials = computed(() =>
     this.userName()
       .split(/\s+/)
+      .filter(Boolean)
       .slice(0, 2)
       .map((p) => p.charAt(0).toUpperCase())
-      .join(''),
+      .join('') || 'U',
   );
+  readonly canSaveProfile = computed(() => {
+    const trimmed = this.profileName().trim();
+    return trimmed.length > 0 && trimmed !== this.userName().trim() && !this.savingProfile();
+  });
 
-  retryConnection(): void {
-    void this.health.retry();
+  private async initBackendConnection(): Promise<void> {
+    const ready = await this.health.waitUntilReady();
+    if (ready) {
+      this.store.loadUser();
+    }
+  }
+
+  async retryConnection(): Promise<void> {
+    const ready = await this.health.retry();
+    if (ready) {
+      this.store.loadUser();
+    }
+  }
+
+  openSettings(): void {
+    this.profileName.set(this.userName());
+    this.settingsOpen.set(true);
+  }
+
+  saveProfileName(): void {
+    if (!this.canSaveProfile()) return;
+    this.savingProfile.set(true);
+    this.store.updateUserName(this.profileName().trim()).subscribe({
+      next: (updated) => {
+        this.profileName.set(updated.full_name);
+        this.savingProfile.set(false);
+        this.toast.success('Nombre actualizado');
+      },
+      error: (err) => {
+        this.savingProfile.set(false);
+        this.toast.error(err?.error?.detail ?? 'No se pudo actualizar el nombre');
+      },
+    });
   }
 
   closeDrawer(): void {

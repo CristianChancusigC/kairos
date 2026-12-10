@@ -90,7 +90,8 @@ def get_current_user(
         )
         if existing_by_email:
             existing_by_email.external_auth_id = external_id
-            existing_by_email.full_name = full_name
+            if not existing_by_email.full_name:
+                existing_by_email.full_name = full_name
             db.commit()
             db.refresh(existing_by_email)
             return existing_by_email

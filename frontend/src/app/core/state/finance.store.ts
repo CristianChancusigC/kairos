@@ -1,5 +1,6 @@
-import { Injectable, inject, signal } from '@angular/core';
-import { forkJoin } from 'rxjs';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { Observable, forkJoin, tap } from 'rxjs';
+import { AuthService } from '../auth/auth.service';
 import type {
   Bank,
   Category,
@@ -7,6 +8,7 @@ import type {
   FinancialAccount,
   PaymentCard,
   Transaction,
+  UserProfile,
 } from '../models/financial.models';
 import { FinancialApiService } from '../services/financial-api.service';
 import { ToastService } from '../ui/toast.service';
@@ -15,7 +17,16 @@ import { ToastService } from '../ui/toast.service';
 @Injectable({ providedIn: 'root' })
 export class FinanceStore {
   private readonly api = inject(FinancialApiService);
+  private readonly auth = inject(AuthService);
   private readonly toast = inject(ToastService);
+
+  readonly user = signal<UserProfile | null>(null);
+  readonly displayName = computed(
+    () => this.user()?.full_name?.trim() || this.auth.account()?.name || 'Usuario',
+  );
+  readonly userEmail = computed(
+    () => this.user()?.email || this.auth.account()?.username || '',
+  );
 
   readonly banks = signal<Bank[]>([]);
   readonly accounts = signal<FinancialAccount[]>([]);
@@ -30,6 +41,29 @@ export class FinanceStore {
 
   private loaded = false;
   private inFlight = false;
+  private userLoaded = false;
+
+  loadUser(force = false): void {
+    if (this.userLoaded && !force) return;
+    this.api.getCurrentUser().subscribe({
+      next: (profile) => {
+        this.user.set(profile);
+        this.userLoaded = true;
+      },
+      error: () => {
+        // Mantiene el fallback de Entra si falla temporalmente.
+      },
+    });
+  }
+
+  updateUserName(fullName: string): Observable<UserProfile> {
+    return this.api.updateCurrentUser({ full_name: fullName.trim() }).pipe(
+      tap((updated) => {
+        this.user.set(updated);
+        this.userLoaded = true;
+      }),
+    );
+  }
 
   ensureLoaded(): void {
     if (!this.loaded && !this.inFlight) this.loadAll();

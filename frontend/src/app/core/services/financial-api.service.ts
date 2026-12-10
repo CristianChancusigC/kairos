@@ -22,12 +22,23 @@ import type {
   PurchaseSimulationResponse,
   Transaction,
   TransactionCreate,
+  UserProfile,
+  UserProfileUpdate,
 } from '../models/financial.models';
 
 @Injectable({ providedIn: 'root' })
 export class FinancialApiService {
   private readonly http = inject(HttpClient);
   private readonly apiUrl = `${environment.apiUrl}/api/v1`;
+
+  // User profile
+  getCurrentUser(): Observable<UserProfile> {
+    return this.http.get<UserProfile>(`${this.apiUrl}/me`);
+  }
+
+  updateCurrentUser(payload: UserProfileUpdate): Observable<UserProfile> {
+    return this.http.patch<UserProfile>(`${this.apiUrl}/me`, payload);
+  }
 
   // Banks
   getBanks(): Observable<Bank[]> {
