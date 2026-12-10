@@ -85,6 +85,16 @@
       <div class="ml-auto flex items-center gap-2">
         <button
           type="button"
+          class="btn !p-2"
+          [attr.aria-label]="balances.hidden() ? 'Mostrar montos' : 'Ocultar montos'"
+          [attr.aria-pressed]="balances.hidden()"
+          [title]="balances.hidden() ? 'Mostrar montos' : 'Ocultar montos'"
+          (click)="balances.toggle()"
+        >
+          <app-icon [name]="balances.hidden() ? 'eye-off' : 'eye'" />
+        </button>
+        <button
+          type="button"
           class="flex items-center gap-2 rounded-xl border border-line px-2 py-1 transition hover:bg-canvas"
           title="Editar perfil y configuración"
           (click)="openSettings()"

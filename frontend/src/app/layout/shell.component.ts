@@ -7,6 +7,7 @@ import { filter, map } from 'rxjs';
 import { AuthService } from '../core/auth/auth.service';
 import { HealthService } from '../core/services/health.service';
 import { FinanceStore } from '../core/state/finance.store';
+import { BalanceVisibilityService } from '../core/ui/balance-visibility.service';
 import { ThemeMode, ThemeService } from '../core/ui/theme.service';
 import { ToastService } from '../core/ui/toast.service';
 import { ConfirmDialogComponent } from '../shared/components/confirm-dialog/confirm-dialog.component';
@@ -39,6 +40,7 @@ interface NavItem {
 export class ShellComponent {
   protected readonly auth = inject(AuthService);
   protected readonly theme = inject(ThemeService);
+  protected readonly balances = inject(BalanceVisibilityService);
   protected readonly health = inject(HealthService);
   protected readonly store = inject(FinanceStore);
   private readonly toast = inject(ToastService);

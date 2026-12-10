@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import type { AccountType, Bank, CardType, FinancialAccount, PaymentCard } from '../../core/models/financial.models';
 import { FinancialApiService } from '../../core/services/financial-api.service';
 import { FinanceStore } from '../../core/state/finance.store';
+import { BalanceVisibilityService } from '../../core/ui/balance-visibility.service';
 import { ConfirmService } from '../../core/ui/confirm.service';
 import { ToastService } from '../../core/ui/toast.service';
 import { errorDetail, formatMoney } from '../../core/utils/format';
@@ -24,6 +25,7 @@ export class AccountsComponent {
   private readonly toast = inject(ToastService);
   private readonly confirmService = inject(ConfirmService);
   protected readonly store = inject(FinanceStore);
+  protected readonly balances = inject(BalanceVisibilityService);
   protected readonly money = formatMoney;
 
   readonly dialog = signal<Dialog>(null);

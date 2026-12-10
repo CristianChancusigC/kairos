@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { FinanceStore } from '../../core/state/finance.store';
+import { BalanceVisibilityService } from '../../core/ui/balance-visibility.service';
 import { formatMoney } from '../../core/utils/format';
 import { PERIODS, Period, buildIncomeExpenseSeries } from '../../core/utils/time-series';
 import { BarChartComponent, BarSeries } from '../../shared/components/charts/bar-chart.component';
@@ -28,6 +29,7 @@ import { StatCardComponent } from '../../shared/components/stat-card/stat-card.c
 })
 export class DashboardComponent {
   protected readonly store = inject(FinanceStore);
+  protected readonly balances = inject(BalanceVisibilityService);
   protected readonly money = formatMoney;
   protected readonly periods = PERIODS;
 
