@@ -43,11 +43,11 @@
     </div>
     <div>
       <label class="field-label" for="goal-target">Meta ($)</label>
-      <input id="goal-target" type="number" step="0.01" class="field money" [(ngModel)]="goalTarget" name="goalTarget" required />
+      <input id="goal-target" type="number" step="0.01" min="0.01" appNumericOnly class="field money" [(ngModel)]="goalTarget" name="goalTarget" required />
     </div>
     <div>
       <label class="field-label" for="goal-current">Inicial ($)</label>
-      <input id="goal-current" type="number" step="0.01" class="field money" [(ngModel)]="goalCurrent" name="goalCurrent" />
+      <input id="goal-current" type="number" step="0.01" min="0" appNumericOnly class="field money" [(ngModel)]="goalCurrent" name="goalCurrent" />
     </div>
     <div>
       <label class="field-label" for="goal-deadline">Fecha límite</label>
@@ -71,7 +71,7 @@
 <app-modal [open]="dialog() === 'contribute'" [title]="'Aportar a ' + (contributeGoal()?.name ?? '')" size="sm" (closed)="close()">
   <form id="contrib-form" (ngSubmit)="contribute()">
     <label class="field-label" for="contrib-amount">Monto ($)</label>
-    <input id="contrib-amount" type="number" step="0.01" min="0.01" class="field money" [(ngModel)]="contributionAmount" name="contributionAmount" required />
+    <input id="contrib-amount" type="number" step="0.01" min="0.01" appNumericOnly class="field money" [(ngModel)]="contributionAmount" name="contributionAmount" required />
   </form>
   <div modal-footer class="contents">
     <button type="button" class="btn" (click)="close()">Cancelar</button>

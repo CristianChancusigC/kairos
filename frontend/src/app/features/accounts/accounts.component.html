@@ -130,7 +130,7 @@
     </div>
     <div>
       <label class="field-label" for="acc-balance">{{ editingId() ? 'Saldo actual' : 'Saldo inicial' }}</label>
-      <input id="acc-balance" type="number" step="0.01" class="field money" [(ngModel)]="accBalance" name="accBalance" />
+      <input id="acc-balance" type="number" step="0.01" appNumericOnly [allowNegative]="true" class="field money" [(ngModel)]="accBalance" name="accBalance" />
     </div>
   </form>
   <div modal-footer class="contents">
@@ -167,7 +167,7 @@
     </div>
     <div>
       <label class="field-label" for="card-limit">Cupo (opcional)</label>
-      <input id="card-limit" type="number" step="0.01" class="field money" [(ngModel)]="cardLimit" name="cardLimit" />
+      <input id="card-limit" type="number" step="0.01" min="0" appNumericOnly class="field money" [(ngModel)]="cardLimit" name="cardLimit" />
     </div>
   </form>
   <div modal-footer class="contents">
