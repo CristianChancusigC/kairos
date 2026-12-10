@@ -26,16 +26,20 @@ export class FinanceStore {
   readonly selectedMonth = signal(new Date().toISOString().slice(0, 7));
   readonly loading = signal(false);
   readonly summaryLoading = signal(false);
+  readonly loadError = signal<string | null>(null);
 
   private loaded = false;
+  private inFlight = false;
 
   ensureLoaded(): void {
-    if (!this.loaded) this.loadAll();
+    if (!this.loaded && !this.inFlight) this.loadAll();
   }
 
   loadAll(): void {
-    this.loaded = true;
+    if (this.inFlight) return;
+    this.inFlight = true;
     this.loading.set(true);
+    this.loadError.set(null);
     forkJoin({
       banks: this.api.getBanks(),
       accounts: this.api.getAccounts(),
@@ -49,12 +53,18 @@ export class FinanceStore {
         this.cards.set(res.cards);
         this.transactions.set(res.transactions);
         this.categories.set(res.categories);
+        this.loaded = true;
+        this.inFlight = false;
         this.loading.set(false);
+        this.loadError.set(null);
         this.loadSummary();
       },
       error: (err) => {
+        this.inFlight = false;
         this.loading.set(false);
-        this.toast.error(err?.error?.detail ?? 'Error al cargar datos financieros');
+        const msg = err?.error?.detail ?? 'Error al cargar datos financieros';
+        this.loadError.set(msg);
+        this.toast.error(msg);
       },
     });
   }

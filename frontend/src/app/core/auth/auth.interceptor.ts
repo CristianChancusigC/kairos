@@ -5,7 +5,7 @@ import { environment } from '../../../environments/environment';
 import { AuthService } from './auth.service';
 
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
-  if (!req.url.startsWith(environment.apiUrl)) {
+  if (!req.url.startsWith(environment.apiUrl) || req.url.endsWith('/api/v1/health')) {
     return next(req);
   }
 

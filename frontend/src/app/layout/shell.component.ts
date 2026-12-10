@@ -4,6 +4,8 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { AuthService } from '../core/auth/auth.service';
+import { HealthService } from '../core/services/health.service';
+import { FinanceStore } from '../core/state/finance.store';
 import { ThemeMode, ThemeService } from '../core/ui/theme.service';
 import { ConfirmDialogComponent } from '../shared/components/confirm-dialog/confirm-dialog.component';
 import { IconComponent } from '../shared/components/icon/icon.component';
@@ -34,7 +36,13 @@ interface NavItem {
 export class ShellComponent {
   protected readonly auth = inject(AuthService);
   protected readonly theme = inject(ThemeService);
+  protected readonly health = inject(HealthService);
+  protected readonly store = inject(FinanceStore);
   private readonly router = inject(Router);
+
+  constructor() {
+    void this.health.waitUntilReady();
+  }
 
   readonly collapsed = signal(false);
   readonly drawerOpen = signal(false);
@@ -76,6 +84,10 @@ export class ShellComponent {
       .map((p) => p.charAt(0).toUpperCase())
       .join(''),
   );
+
+  retryConnection(): void {
+    void this.health.retry();
+  }
 
   closeDrawer(): void {
     this.drawerOpen.set(false);
