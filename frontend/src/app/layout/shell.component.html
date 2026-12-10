@@ -94,7 +94,56 @@
     </header>
 
     <main class="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
-      <router-outlet />
+      @if (health.status() === 'ready') {
+        @if (store.loadError(); as loadErr) {
+          <div
+            class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-loss/30 bg-loss/10 px-4 py-3 text-sm text-fg"
+            role="alert"
+          >
+            <span>{{ loadErr }}</span>
+            <button type="button" class="btn !py-1.5 text-xs" (click)="store.loadAll()">
+              Reintentar
+            </button>
+          </div>
+        }
+        <router-outlet />
+      } @else if (health.status() === 'error') {
+        <div class="flex min-h-[60vh] items-center justify-center">
+          <div class="card w-full max-w-md text-center">
+            <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-loss/15 text-loss">
+              <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 9v4M12 17h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+              </svg>
+            </div>
+            <h2 class="mt-4 text-lg font-bold tracking-tight">No se pudo conectar</h2>
+            <p class="mt-2 text-sm text-muted">{{ health.error() }}</p>
+            <div class="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
+              <button type="button" class="btn btn-primary" (click)="retryConnection()">
+                Reintentar conexión
+              </button>
+            </div>
+          </div>
+        </div>
+      } @else {
+        <div class="flex min-h-[60vh] items-center justify-center">
+          <div class="card w-full max-w-md text-center">
+            <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand/15 text-brand">
+              <svg class="h-6 w-6 animate-spin" viewBox="0 0 24 24" fill="none">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+                <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path>
+              </svg>
+            </div>
+            <h2 class="mt-4 text-lg font-bold tracking-tight">Conectando con Kairos...</h2>
+            <p class="mt-2 text-sm text-muted">
+              Esperando a que el servidor y la base de datos estén activos. Esto puede tardar unos segundos tras un periodo de inactividad.
+            </p>
+            <div class="mt-4 inline-flex items-center gap-2 rounded-full border border-line bg-canvas px-3 py-1 text-xs text-muted">
+              <span class="h-2 w-2 animate-pulse rounded-full bg-brand"></span>
+              <span>Intento {{ health.attempt() || 1 }} · {{ health.elapsedSeconds() }}s</span>
+            </div>
+          </div>
+        </div>
+      }
     </main>
   </div>
 </div>
