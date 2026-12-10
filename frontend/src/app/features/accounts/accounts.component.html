@@ -1,8 +1,13 @@
 <div class="flex flex-col gap-8">
   <!-- Bancos -->
   <section>
-    <div class="mb-3 flex items-center justify-between">
-      <h2 class="text-base font-bold">Bancos <span class="ml-2 inline-flex min-w-6 items-center justify-center rounded-full bg-line px-2 py-0.5 align-middle text-xs font-semibold text-muted money">{{ store.banks().length }}</span></h2>
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 class="text-base font-bold">Bancos <span class="ml-2 inline-flex min-w-6 items-center justify-center rounded-full bg-line px-2 py-0.5 align-middle text-xs font-semibold text-muted money">{{ store.banks().length }}</span></h2>
+        @if (store.banks().length > 0) {
+          <p class="mt-0.5 text-xs text-muted">Haz clic en un banco para filtrar tus cuentas y tarjetas.</p>
+        }
+      </div>
       <button type="button" class="btn btn-primary" (click)="open('bank')">+ Banco</button>
     </div>
     @if (store.loading() && store.banks().length === 0) {
@@ -10,10 +15,31 @@
     } @else if (store.banks().length === 0) {
       <app-empty-state title="Aún no tienes bancos" description="Agrega un banco para poder crear cuentas y tarjetas." />
     } @else {
-      <ul class="flex flex-wrap gap-2">
+      <ul class="flex flex-wrap items-center gap-2">
+        <li>
+          <button
+            type="button"
+            class="rounded-xl border px-3 py-2 text-sm font-medium transition"
+            [class]="selectedBankId() === '' ? 'border-brand bg-brand/10 text-fg' : 'border-line bg-surface text-muted hover:bg-canvas hover:text-fg'"
+            [attr.aria-pressed]="selectedBankId() === ''"
+            (click)="selectedBankId.set('')"
+          >
+            Todos
+          </button>
+        </li>
         @for (bank of store.banks(); track bank.id) {
-          <li class="flex items-center gap-2 rounded-xl border border-line bg-surface py-1.5 pl-3 pr-1.5 text-sm">
-            <span><strong>{{ bank.name }}</strong> <span class="text-muted">· {{ bank.country_code }}</span></span>
+          <li
+            class="flex items-center gap-1 rounded-xl border py-1 pl-3 pr-1.5 text-sm transition"
+            [class]="selectedBankId() === bank.id ? 'border-brand bg-brand/10 text-fg' : 'border-line bg-surface hover:bg-canvas'"
+          >
+            <button
+              type="button"
+              class="py-0.5 text-left"
+              [attr.aria-pressed]="selectedBankId() === bank.id"
+              (click)="toggleBankFilter(bank.id)"
+            >
+              <strong>{{ bank.name }}</strong> <span class="text-muted">· {{ bank.country_code }}</span>
+            </button>
             <button type="button" class="btn btn-ghost !p-1.5" title="Editar" (click)="editBank(bank)" [attr.aria-label]="'Editar ' + bank.name"><app-icon name="edit" /></button>
             <button type="button" class="btn btn-ghost !p-1.5 text-loss" title="Eliminar" (click)="removeBank(bank)" [attr.aria-label]="'Eliminar ' + bank.name"><app-icon name="trash" /></button>
           </li>
@@ -24,17 +50,44 @@
 
   <!-- Cuentas -->
   <section>
-    <div class="mb-3 flex items-center justify-between">
-      <h2 class="text-base font-bold">Cuentas <span class="ml-2 inline-flex min-w-6 items-center justify-center rounded-full bg-line px-2 py-0.5 align-middle text-xs font-semibold text-muted money">{{ store.accounts().length }}</span></h2>
-      <button type="button" class="btn btn-primary" (click)="open('account')">+ Cuenta</button>
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 class="text-base font-bold">
+          Cuentas
+          <span class="ml-2 inline-flex min-w-6 items-center justify-center rounded-full bg-line px-2 py-0.5 align-middle text-xs font-semibold text-muted money">
+            {{ filteredAccounts().length }}@if (selectedBankId()) { / {{ store.accounts().length }} }
+          </span>
+        </h2>
+        @if (selectedBankName(); as bankLabel) {
+          <span class="rounded-full bg-brand/15 px-2.5 py-0.5 text-xs font-medium text-brand">{{ bankLabel }}</span>
+        }
+      </div>
+      <div class="flex items-center gap-2">
+        @if (store.banks().length > 1) {
+          <select
+            class="field !w-auto !py-1.5 text-xs"
+            aria-label="Filtrar cuentas y tarjetas por banco"
+            [ngModel]="selectedBankId()"
+            (ngModelChange)="selectedBankId.set($event)"
+          >
+            <option value="">Todos los bancos</option>
+            @for (bank of store.banks(); track bank.id) {
+              <option [value]="bank.id">{{ bank.name }}</option>
+            }
+          </select>
+        }
+        <button type="button" class="btn btn-primary" (click)="open('account')">+ Cuenta</button>
+      </div>
     </div>
     @if (store.loading() && store.accounts().length === 0) {
       <app-skeleton [rows]="2" [height]="96" />
     } @else if (store.accounts().length === 0) {
       <app-empty-state title="Sin cuentas" description="Registra tu primera cuenta para empezar a llevar tus saldos." />
+    } @else if (filteredAccounts().length === 0) {
+      <app-empty-state [title]="'Sin cuentas en ' + (selectedBankName() ?? 'este banco')" description="Puedes crear una nueva cuenta para este banco o ver todos los bancos." />
     } @else {
       <ul class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        @for (acc of store.accounts(); track acc.id) {
+        @for (acc of filteredAccounts(); track acc.id) {
           <li class="card">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
@@ -52,17 +105,29 @@
 
   <!-- Tarjetas -->
   <section>
-    <div class="mb-3 flex items-center justify-between">
-      <h2 class="text-base font-bold">Tarjetas <span class="ml-2 inline-flex min-w-6 items-center justify-center rounded-full bg-line px-2 py-0.5 align-middle text-xs font-semibold text-muted money">{{ store.cards().length }}</span></h2>
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 class="text-base font-bold">
+          Tarjetas
+          <span class="ml-2 inline-flex min-w-6 items-center justify-center rounded-full bg-line px-2 py-0.5 align-middle text-xs font-semibold text-muted money">
+            {{ filteredCards().length }}@if (selectedBankId()) { / {{ store.cards().length }} }
+          </span>
+        </h2>
+        @if (selectedBankName(); as bankLabel) {
+          <span class="rounded-full bg-brand/15 px-2.5 py-0.5 text-xs font-medium text-brand">{{ bankLabel }}</span>
+        }
+      </div>
       <button type="button" class="btn btn-primary" (click)="open('card')">+ Tarjeta</button>
     </div>
     @if (store.loading() && store.cards().length === 0) {
       <app-skeleton [rows]="1" [height]="96" />
     } @else if (store.cards().length === 0) {
       <app-empty-state title="Sin tarjetas" description="Agrega tus tarjetas de crédito o débito." />
+    } @else if (filteredCards().length === 0) {
+      <app-empty-state [title]="'Sin tarjetas en ' + (selectedBankName() ?? 'este banco')" description="Puedes registrar una tarjeta para este banco o ver todos los bancos." />
     } @else {
       <ul class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        @for (card of store.cards(); track card.id) {
+        @for (card of filteredCards(); track card.id) {
           <li class="card">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">

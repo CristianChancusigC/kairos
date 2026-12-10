@@ -42,6 +42,8 @@ class CategoryBreakdownItem(BaseModel):
 
 class DashboardSummaryResponse(BaseModel):
     month_year: str
+    budgets_month: str
+    months_covered: int
     total_accounts_balance: Decimal
     monthly_income: Decimal
     monthly_expenses: Decimal
