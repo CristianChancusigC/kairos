@@ -11,13 +11,14 @@ import { EmptyStateComponent } from '../../shared/components/empty-state/empty-s
 import { IconComponent } from '../../shared/components/icon/icon.component';
 import { ModalComponent } from '../../shared/components/modal/modal.component';
 import { SkeletonComponent } from '../../shared/components/skeleton/skeleton.component';
+import { NumericOnlyDirective } from '../../shared/directives/numeric-only.directive';
 
 type Dialog = 'bank' | 'account' | 'card' | 'delete-account' | null;
 type DeleteMode = 'transfer' | 'purge';
 
 @Component({
   selector: 'app-accounts',
-  imports: [FormsModule, ModalComponent, EmptyStateComponent, SkeletonComponent, IconComponent],
+  imports: [FormsModule, ModalComponent, EmptyStateComponent, SkeletonComponent, IconComponent, NumericOnlyDirective],
   templateUrl: './accounts.component.html',
 })
 export class AccountsComponent {

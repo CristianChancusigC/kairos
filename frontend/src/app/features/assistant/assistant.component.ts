@@ -6,6 +6,7 @@ import { FinanceStore } from '../../core/state/finance.store';
 import { ToastService } from '../../core/ui/toast.service';
 import { errorDetail, formatMoney } from '../../core/utils/format';
 import { BarChartComponent, BarSeries } from '../../shared/components/charts/bar-chart.component';
+import { NumericOnlyDirective } from '../../shared/directives/numeric-only.directive';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
@@ -15,7 +16,7 @@ interface ChatMessage {
 
 @Component({
   selector: 'app-assistant',
-  imports: [FormsModule, BarChartComponent],
+  imports: [FormsModule, BarChartComponent, NumericOnlyDirective],
   templateUrl: './assistant.component.html',
 })
 export class AssistantComponent {

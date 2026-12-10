@@ -10,12 +10,13 @@ import { EmptyStateComponent } from '../../shared/components/empty-state/empty-s
 import { IconComponent } from '../../shared/components/icon/icon.component';
 import { ModalComponent } from '../../shared/components/modal/modal.component';
 import { SkeletonComponent } from '../../shared/components/skeleton/skeleton.component';
+import { NumericOnlyDirective } from '../../shared/directives/numeric-only.directive';
 
 type Dialog = 'category' | 'budget' | 'edit-category' | 'delete-category' | null;
 
 @Component({
   selector: 'app-budgets',
-  imports: [FormsModule, ModalComponent, EmptyStateComponent, SkeletonComponent, IconComponent],
+  imports: [FormsModule, ModalComponent, EmptyStateComponent, SkeletonComponent, IconComponent, NumericOnlyDirective],
   templateUrl: './budgets.component.html',
 })
 export class BudgetsComponent {

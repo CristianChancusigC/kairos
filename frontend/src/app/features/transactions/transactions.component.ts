@@ -13,10 +13,11 @@ import {
 } from '../../shared/components/data-table/data-table.component';
 import { IconComponent } from '../../shared/components/icon/icon.component';
 import { ModalComponent } from '../../shared/components/modal/modal.component';
+import { NumericOnlyDirective } from '../../shared/directives/numeric-only.directive';
 
 @Component({
   selector: 'app-transactions',
-  imports: [FormsModule, DataTableComponent, IconComponent, ModalComponent],
+  imports: [FormsModule, DataTableComponent, IconComponent, ModalComponent, NumericOnlyDirective],
   templateUrl: './transactions.component.html',
 })
 export class TransactionsComponent {
