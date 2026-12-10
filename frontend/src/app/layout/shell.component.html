@@ -83,11 +83,16 @@
       <h1 class="truncate text-lg font-bold tracking-tight">{{ title() }}</h1>
 
       <div class="ml-auto flex items-center gap-2">
-        <div class="flex items-center gap-2 rounded-xl border border-line px-2 py-1">
+        <button
+          type="button"
+          class="flex items-center gap-2 rounded-xl border border-line px-2 py-1 transition hover:bg-canvas"
+          title="Editar perfil y configuración"
+          (click)="openSettings()"
+        >
           <span class="flex h-7 w-7 items-center justify-center rounded-full bg-brand/20 text-xs font-bold text-brand">{{ initials() }}</span>
           <span class="hidden max-w-[140px] truncate text-sm font-medium sm:inline">{{ userName() }}</span>
-        </div>
-        <button type="button" class="btn !p-2" aria-label="Configuración" title="Configuración" (click)="settingsOpen.set(true)">
+        </button>
+        <button type="button" class="btn !p-2" aria-label="Configuración" title="Configuración" (click)="openSettings()">
           <app-icon name="settings" />
         </button>
       </div>
@@ -170,7 +175,30 @@
 
   <section class="mt-5 border-t border-line pt-4">
     <h3 class="field-label">Cuenta</h3>
-    <p class="mb-3 truncate text-sm text-muted">{{ userName() }}</p>
+    @if (userEmail()) {
+      <p class="mb-3 truncate text-xs text-muted" [title]="userEmail()">{{ userEmail() }}</p>
+    }
+
+    <form class="mb-4 space-y-2" (ngSubmit)="saveProfileName()">
+      <label class="field-label" for="profile-full-name">Nombre visible</label>
+      <div class="flex gap-2">
+        <input
+          id="profile-full-name"
+          name="profileName"
+          type="text"
+          class="field"
+          maxlength="120"
+          placeholder="Tu nombre"
+          [ngModel]="profileName()"
+          (ngModelChange)="profileName.set($event)"
+          [disabled]="savingProfile() || health.status() !== 'ready'"
+        />
+        <button type="submit" class="btn btn-primary shrink-0" [disabled]="!canSaveProfile() || health.status() !== 'ready'">
+          {{ savingProfile() ? 'Guardando...' : 'Guardar' }}
+        </button>
+      </div>
+    </form>
+
     <button type="button" class="btn btn-danger w-full justify-center gap-2" (click)="logout()">
       <app-icon name="logout" />
       Cerrar sesión

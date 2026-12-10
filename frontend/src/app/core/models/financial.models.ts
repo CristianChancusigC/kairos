@@ -1,3 +1,15 @@
+export interface UserProfile {
+  id: string;
+  external_auth_id: string;
+  email: string;
+  full_name: string;
+  base_currency: string;
+}
+
+export interface UserProfileUpdate {
+  full_name: string;
+}
+
 export interface Bank {
   id: string;
   name: string;
