@@ -35,6 +35,11 @@ class Settings(BaseSettings):
     ai_chat_max_chars: int = 500
     ai_max_output_tokens: int = 500
 
+    # Database cold-start & retry settings (e.g. Neon auto-suspend)
+    db_connect_timeout: int = 15
+    db_wakeup_timeout_seconds: float = 20.0
+    db_retry_interval_seconds: float = 1.5
+
     @property
     def entra_jwks_url(self) -> str:
         return (
