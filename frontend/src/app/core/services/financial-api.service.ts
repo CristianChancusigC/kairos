@@ -151,8 +151,15 @@ export class FinancialApiService {
   }
 
   // Dashboard
-  getDashboardSummary(monthYear?: string): Observable<DashboardSummary> {
-    const query = monthYear ? `?month_year=${monthYear}` : '';
+  getDashboardSummary(
+    monthYear?: string,
+    filters?: { bankId?: string | null; accountId?: string | null },
+  ): Observable<DashboardSummary> {
+    const params = new URLSearchParams();
+    if (monthYear) params.set('month_year', monthYear);
+    if (filters?.bankId) params.set('bank_id', filters.bankId);
+    if (filters?.accountId) params.set('account_id', filters.accountId);
+    const query = params.size ? `?${params}` : '';
     return this.http.get<DashboardSummary>(`${this.apiUrl}/dashboard/summary${query}`);
   }
 

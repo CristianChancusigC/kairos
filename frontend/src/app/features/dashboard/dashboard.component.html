@@ -1,16 +1,105 @@
 <div class="flex flex-col gap-6">
-  <div class="flex flex-wrap items-end justify-between gap-3">
+  <!-- Saludo -->
+  <div class="flex flex-wrap items-center justify-between gap-2">
     <div>
       <h2 class="text-2xl font-extrabold tracking-tight text-fg">¡Hola, {{ userName() }}!</h2>
-      <p class="mt-0.5 text-sm text-muted">Resumen financiero del mes seleccionado.</p>
+      <p class="mt-0.5 text-sm text-muted">
+        @if (isAllTime()) {
+          Vista consolidada de todo tu historial financiero.
+        } @else {
+          Análisis financiero de {{ periodBadge() }}.
+        }
+      </p>
     </div>
-    <div>
-      <label class="field-label" for="dash-month">Mes</label>
-      <input id="dash-month" type="month" class="field" [ngModel]="store.selectedMonth()" (ngModelChange)="store.setMonth($event)" />
-    </div>
+    @if (hasAnyFilter()) {
+      <button type="button" class="btn !py-1.5 text-xs" (click)="clearAllFilters()">
+        Limpiar filtros (ver todo)
+      </button>
+    }
   </div>
 
-  @if (summary(); as s) {
+  <!-- Barra de filtros clara -->
+  <section class="card !p-4">
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div>
+        <label class="field-label" for="dash-bank">Banco</label>
+        <select
+          id="dash-bank"
+          class="field"
+          [ngModel]="selectedBankId()"
+          (ngModelChange)="onBankChange($event)"
+        >
+          <option value="">Todos los bancos</option>
+          @for (bank of store.banks(); track bank.id) {
+            <option [value]="bank.id">{{ bank.name }}</option>
+          }
+        </select>
+      </div>
+
+      <div>
+        <label class="field-label" for="dash-account">Cuenta</label>
+        <select
+          id="dash-account"
+          class="field"
+          [ngModel]="selectedAccountId()"
+          (ngModelChange)="onAccountChange($event)"
+        >
+          <option value="">Todas las cuentas</option>
+          @for (acc of availableAccounts(); track acc.id) {
+            <option [value]="acc.id">{{ accountOptionLabel(acc) }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="sm:col-span-2 lg:col-span-1">
+        <div class="mb-1 flex items-center justify-between gap-2">
+          <label class="text-xs font-medium text-muted" for="dash-month">
+            Mes <span class="font-normal">(vacío = todo)</span>
+          </label>
+          <div class="flex items-center gap-1.5 text-[11px]">
+            <button
+              type="button"
+              class="rounded-md px-1.5 py-0.5 font-semibold transition"
+              [class]="isAllTime() ? 'bg-brand/15 text-brand' : 'text-muted hover:text-fg'"
+              (click)="selectAllTime()"
+            >
+              Todo
+            </button>
+            <button
+              type="button"
+              class="rounded-md px-1.5 py-0.5 font-semibold transition"
+              [class]="selectedMonth() === currentMonth ? 'bg-brand/15 text-brand' : 'text-muted hover:text-fg'"
+              (click)="selectCurrentMonth()"
+            >
+              Este mes
+            </button>
+          </div>
+        </div>
+        <input
+          id="dash-month"
+          type="month"
+          class="field"
+          [ngModel]="selectedMonth()"
+          (ngModelChange)="onMonthChange($event)"
+        />
+      </div>
+    </div>
+
+    <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs text-muted">
+      <span>Mostrando:</span>
+      <span class="rounded-full border border-line bg-canvas px-2.5 py-0.5 font-medium text-fg">
+        Alcance: {{ scopeBadge() }}
+      </span>
+      <span class="rounded-full border border-line bg-canvas px-2.5 py-0.5 font-medium text-fg">
+        Periodo: {{ periodBadge() }}
+      </span>
+      <span class="text-[11px]">
+        · Cada bloque indica si usa el periodo elegido, el saldo actual o un rango propio.
+      </span>
+    </div>
+  </section>
+
+  @if (!summaryLoading() && summary(); as s) {
     @if (s.alerts.length > 0) {
       <div class="flex flex-col gap-2">
         @for (alert of s.alerts; track $index) {
@@ -26,15 +115,34 @@
     }
 
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-      <app-stat-card label="Saldo total en cuentas" [value]="balances.format(s.total_accounts_balance)" />
-      <app-stat-card [label]="'Ingresos (' + s.month_year + ')'" [value]="balances.format(s.monthly_income)" tone="income" />
-      <app-stat-card [label]="'Gastos (' + s.month_year + ')'" [value]="balances.format(s.monthly_expenses)" tone="expense" />
-      <app-stat-card label="Flujo neto" [value]="balances.format(s.net_cash_flow)" [tone]="net() >= 0 ? 'income' : 'expense'" />
       <app-stat-card
-        label="Proyección cierre de mes"
+        [label]="balanceLabel()"
+        [value]="balances.format(s.total_accounts_balance)"
+        [hint]="balanceHint()"
+      />
+      <app-stat-card
+        label="Ingresos"
+        [value]="balances.format(s.monthly_income)"
+        tone="income"
+        [hint]="periodBadge()"
+      />
+      <app-stat-card
+        label="Gastos"
+        [value]="balances.format(s.monthly_expenses)"
+        tone="expense"
+        [hint]="periodBadge()"
+      />
+      <app-stat-card
+        label="Flujo neto"
+        [value]="balances.format(s.net_cash_flow)"
+        [tone]="net() >= 0 ? 'income' : 'expense'"
+        [hint]="periodBadge()"
+      />
+      <app-stat-card
+        [label]="fifthCardLabel()"
         [value]="balances.format(s.projected_monthly_expenses)"
         tone="warning"
-        [hint]="'Día ' + s.days_elapsed + ' de ' + s.days_in_month"
+        [hint]="fifthCardHint()"
       />
     </div>
 
@@ -43,7 +151,7 @@
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-base font-bold">Ingresos vs. gastos</h2>
-          <p class="text-xs text-muted">Evolución en el tiempo</p>
+          <p class="text-xs text-muted">{{ evolutionSubtitle() }}</p>
         </div>
         <div class="inline-flex rounded-xl border border-line bg-canvas p-0.5" role="group" aria-label="Periodo">
           @for (p of periods; track p.value) {
@@ -75,9 +183,14 @@
     <div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
       <!-- Dona -->
       <section class="card">
-        <h2 class="mb-4 text-base font-bold">Gastos por categoría</h2>
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold">Gastos por categoría</h2>
+            <p class="text-xs text-muted">{{ periodBadge() }} · {{ scopeBadge() }}</p>
+          </div>
+        </div>
         @if (s.expenses_by_category.length === 0) {
-          <app-empty-state title="Sin gastos este mes" description="Registra movimientos para ver la distribución." />
+          <app-empty-state title="Sin gastos en este periodo" description="Registra movimientos o amplía los filtros para ver la distribución." />
         } @else {
           <app-doughnut-chart [labels]="categoryLabels()" [values]="categoryValues()" centerLabel="Total gastado" ariaLabel="Distribución de gastos por categoría" />
         }
@@ -85,10 +198,15 @@
 
       <!-- Presupuestos -->
       <section class="card">
-        <div class="mb-4 flex items-center justify-between">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 class="text-base font-bold">Presupuesto vs. gasto real</h2>
-            <p class="flex flex-wrap gap-x-3 text-xs text-muted">
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="text-base font-bold">Presupuesto vs. gasto real</h2>
+              <span class="rounded-full border border-line bg-canvas px-2 py-0.5 text-[11px] font-medium text-muted">
+                Mensual · {{ budgetsMonthLabel() }}
+              </span>
+            </div>
+            <p class="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
               <span class="flex items-center gap-1"><i class="h-2 w-2 rounded-full bg-brand"></i>Normal</span>
               <span class="flex items-center gap-1"><i class="h-2 w-2 rounded-full bg-caution"></i>&gt; 80%</span>
               <span class="flex items-center gap-1"><i class="h-2 w-2 rounded-full bg-loss"></i>Excedido</span>
@@ -97,7 +215,7 @@
           <a routerLink="/presupuestos" class="text-xs font-semibold text-brand hover:underline">Gestionar</a>
         </div>
         @if (s.budgets.length === 0) {
-          <app-empty-state title="Sin presupuestos" description="Define límites mensuales por categoría." />
+          <app-empty-state [title]="'Sin presupuestos en ' + budgetsMonthLabel()" description="Define límites mensuales por categoría." />
         } @else {
           <div [style.height.px]="budgetHeight()">
             <app-bar-chart [labels]="budgetLabels()" [series]="budgetSeries()" [horizontal]="true" ariaLabel="Presupuesto contra gasto real por categoría" />
@@ -108,8 +226,13 @@
 
     <!-- Metas -->
     <section class="card">
-      <div class="mb-4 flex items-center justify-between">
-        <h2 class="text-base font-bold">Progreso de metas</h2>
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-base font-bold">Progreso de metas</h2>
+          <span class="rounded-full border border-line bg-canvas px-2 py-0.5 text-[11px] font-medium text-muted">
+            Acumulado total · Global
+          </span>
+        </div>
         <a routerLink="/metas" class="text-xs font-semibold text-brand hover:underline">Gestionar</a>
       </div>
       @if (s.goals.length === 0) {

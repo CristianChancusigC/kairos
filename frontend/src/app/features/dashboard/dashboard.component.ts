@@ -1,9 +1,12 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import type { DashboardSummary, FinancialAccount } from '../../core/models/financial.models';
+import { FinancialApiService } from '../../core/services/financial-api.service';
 import { FinanceStore } from '../../core/state/finance.store';
 import { BalanceVisibilityService } from '../../core/ui/balance-visibility.service';
-import { formatMoney } from '../../core/utils/format';
+import { ToastService } from '../../core/ui/toast.service';
+import { errorDetail, formatMoney } from '../../core/utils/format';
 import { PERIODS, Period, buildIncomeExpenseSeries } from '../../core/utils/time-series';
 import { BarChartComponent, BarSeries } from '../../shared/components/charts/bar-chart.component';
 import { ChartToken } from '../../shared/components/charts/chart-theme.service';
@@ -12,6 +15,17 @@ import { LineChartComponent, LineSeries } from '../../shared/components/charts/l
 import { EmptyStateComponent } from '../../shared/components/empty-state/empty-state.component';
 import { SkeletonComponent } from '../../shared/components/skeleton/skeleton.component';
 import { StatCardComponent } from '../../shared/components/stat-card/stat-card.component';
+
+function formatMonthLabel(monthYear: string): string {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthYear)) return monthYear;
+  const [y, m] = monthYear.split('-').map(Number);
+  const label = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('es', {
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
 
 @Component({
   selector: 'app-dashboard',
@@ -28,23 +42,149 @@ import { StatCardComponent } from '../../shared/components/stat-card/stat-card.c
   templateUrl: './dashboard.component.html',
 })
 export class DashboardComponent {
+  private readonly api = inject(FinancialApiService);
+  private readonly toast = inject(ToastService);
   protected readonly store = inject(FinanceStore);
   protected readonly balances = inject(BalanceVisibilityService);
   protected readonly money = formatMoney;
   protected readonly periods = PERIODS;
 
   readonly userName = this.store.displayName;
-  readonly summary = this.store.summary;
+  readonly currentMonth = new Date().toISOString().slice(0, 7);
+
+  /** Vacío = todo el historial; `YYYY-MM` = análisis de ese mes específico. */
+  readonly selectedMonth = signal('');
+  readonly selectedBankId = signal('');
+  readonly selectedAccountId = signal('');
+  readonly summary = signal<DashboardSummary | null>(null);
+  readonly summaryLoading = signal(false);
+
+  readonly isAllTime = computed(() => this.selectedMonth() === '');
+  readonly hasAnyFilter = computed(() =>
+    Boolean(this.selectedBankId() || this.selectedAccountId() || this.selectedMonth()),
+  );
+  readonly bankNames = computed(() => new Map(this.store.banks().map((b) => [b.id, b.name])));
+
+  readonly availableAccounts = computed(() => {
+    const bankId = this.selectedBankId();
+    const list = this.store.accounts();
+    return bankId ? list.filter((a) => a.bank_id === bankId) : list;
+  });
+
+  readonly scopeBadge = computed(() => {
+    const accId = this.selectedAccountId();
+    if (accId) {
+      const acc = this.store.accounts().find((a) => a.id === accId);
+      if (acc) {
+        const bank = this.bankNames().get(acc.bank_id);
+        return bank ? `${bank} · ${acc.name}` : acc.name;
+      }
+    }
+    const bankId = this.selectedBankId();
+    if (bankId) {
+      return this.bankNames().get(bankId) ?? 'Banco seleccionado';
+    }
+    return 'Global';
+  });
+
+  readonly periodBadge = computed(() => {
+    const m = this.selectedMonth();
+    return m ? formatMonthLabel(m) : 'Todo el historial';
+  });
+
+  readonly budgetsMonthLabel = computed(() => {
+    const bm = this.summary()?.budgets_month ?? (this.selectedMonth() || this.currentMonth);
+    return formatMonthLabel(bm);
+  });
+
+  readonly balanceLabel = computed(() => {
+    if (this.selectedAccountId()) return 'Saldo en cuenta';
+    if (this.selectedBankId()) return 'Saldo en cuentas del banco';
+    return 'Saldo total en cuentas';
+  });
+
+  readonly balanceHint = computed(() => {
+    const scope = this.scopeBadge();
+    return scope === 'Global' ? 'Saldo actual hoy' : `Actual hoy · ${scope}`;
+  });
+
+  readonly fifthCardLabel = computed(() =>
+    this.isAllTime() ? 'Gasto promedio mensual' : 'Proyección cierre de mes',
+  );
+
+  readonly fifthCardHint = computed(() => {
+    const s = this.summary();
+    if (!s) return null;
+    if (this.isAllTime()) {
+      const months = s.months_covered ?? 0;
+      return months > 0
+        ? `Promedio en ${months} ${months === 1 ? 'mes' : 'meses'}`
+        : 'Sin meses con movimientos';
+    }
+    return `Día ${s.days_elapsed} de ${s.days_in_month} · ${this.periodBadge()}`;
+  });
+
   readonly net = computed(() => Number(this.summary()?.net_cash_flow ?? 0));
   readonly period = signal<Period>('6M');
 
-  readonly evolution = computed(() => buildIncomeExpenseSeries(this.store.transactions(), this.period()));
+  readonly filteredTransactions = computed(() => {
+    const txs = this.store.transactions();
+    const accId = this.selectedAccountId();
+    const bankId = this.selectedBankId();
+
+    if (!accId && !bankId) return txs;
+
+    if (accId) {
+      const linkedCardIds = new Set(
+        this.store
+          .cards()
+          .filter((c) => c.linked_account_id === accId)
+          .map((c) => c.id),
+      );
+      return txs.filter(
+        (tx) => tx.account_id === accId || (tx.card_id !== null && linkedCardIds.has(tx.card_id)),
+      );
+    }
+
+    const bankAccountIds = new Set(
+      this.store
+        .accounts()
+        .filter((a) => a.bank_id === bankId)
+        .map((a) => a.id),
+    );
+    const bankCardIds = new Set(
+      this.store
+        .cards()
+        .filter((c) => c.bank_id === bankId)
+        .map((c) => c.id),
+    );
+    return txs.filter(
+      (tx) =>
+        (tx.account_id !== null && bankAccountIds.has(tx.account_id)) ||
+        (tx.card_id !== null && bankCardIds.has(tx.card_id)),
+    );
+  });
+
+  readonly evolution = computed(() =>
+    buildIncomeExpenseSeries(
+      this.filteredTransactions(),
+      this.period(),
+      this.selectedMonth() || null,
+    ),
+  );
   readonly evolutionSeries = computed<LineSeries[]>(() => {
     const e = this.evolution();
     return [
       { label: 'Ingresos', data: e.income, color: 'income', fill: true },
       { label: 'Gastos', data: e.expense, color: 'expense', fill: true },
     ];
+  });
+
+  readonly evolutionSubtitle = computed(() => {
+    const scope = this.scopeBadge();
+    const m = this.selectedMonth();
+    const cutoff = m && m < this.currentMonth ? ` · Hasta ${formatMonthLabel(m)}` : '';
+    return `Rango propio (30D – Todo) · ${scope}${cutoff}`;
   });
 
   readonly categoryLabels = computed(() => this.summary()?.expenses_by_category.map((c) => c.category_name) ?? []);
@@ -75,5 +215,77 @@ export class DashboardComponent {
 
   constructor() {
     this.store.ensureLoaded();
+
+    effect((onCleanup) => {
+      const month = this.selectedMonth();
+      const bankId = this.selectedBankId();
+      const accountId = this.selectedAccountId();
+      // Se refresca también cuando cambian los datos globales en FinanceStore.
+      this.store.transactions();
+
+      const queryMonth = month || 'all';
+      this.summaryLoading.set(true);
+
+      const sub = this.api
+        .getDashboardSummary(queryMonth, {
+          bankId: bankId || null,
+          accountId: accountId || null,
+        })
+        .subscribe({
+          next: (res) => {
+            this.summary.set(res);
+            this.summaryLoading.set(false);
+          },
+          error: (err) => {
+            this.summaryLoading.set(false);
+            this.toast.error(errorDetail(err, 'Error al cargar el dashboard'));
+          },
+        });
+
+      onCleanup(() => sub.unsubscribe());
+    });
+  }
+
+  accountOptionLabel(acc: FinancialAccount): string {
+    if (this.selectedBankId()) {
+      return `${acc.name} (${acc.masked_number})`;
+    }
+    const bank = this.bankNames().get(acc.bank_id);
+    return bank ? `${bank} · ${acc.name} (${acc.masked_number})` : `${acc.name} (${acc.masked_number})`;
+  }
+
+  onBankChange(bankId: string): void {
+    this.selectedBankId.set(bankId);
+    const currentAccount = this.selectedAccountId();
+    if (currentAccount && bankId) {
+      const stillMatches = this.store
+        .accounts()
+        .some((a) => a.id === currentAccount && a.bank_id === bankId);
+      if (!stillMatches) {
+        this.selectedAccountId.set('');
+      }
+    }
+  }
+
+  onAccountChange(accountId: string): void {
+    this.selectedAccountId.set(accountId);
+  }
+
+  onMonthChange(month: string): void {
+    this.selectedMonth.set(month || '');
+  }
+
+  selectCurrentMonth(): void {
+    this.selectedMonth.set(this.currentMonth);
+  }
+
+  selectAllTime(): void {
+    this.selectedMonth.set('');
+  }
+
+  clearAllFilters(): void {
+    this.selectedBankId.set('');
+    this.selectedAccountId.set('');
+    this.selectedMonth.set('');
   }
 }
