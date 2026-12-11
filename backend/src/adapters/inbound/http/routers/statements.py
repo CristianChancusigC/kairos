@@ -126,7 +126,7 @@ def import_statement(
         # incluyendo transferencias internas (expense <-> transfer_out, income <-> transfer_in).
         matching_types = (
             [TransactionType.EXPENSE.value, TransactionType.TRANSFER_OUT.value]
-            if item.transaction_type == TransactionType.EXPENSE
+            if item.transaction_type == TransactionType.EXPENSE.value
             else [TransactionType.INCOME.value, TransactionType.TRANSFER_IN.value]
         )
         gmail_match = find_fuzzy_duplicate_transaction(
@@ -134,7 +134,7 @@ def import_statement(
             user_id=current_user.id,
             amount=item.amount,
             transaction_date=item.transaction_date,
-            transaction_type=item.transaction_type.value,
+            transaction_type=item.transaction_type,
             allowed_types=matching_types,
             account_id=payload.account_id,
             card_id=payload.card_id,
@@ -175,7 +175,7 @@ def import_statement(
         db.add(tx)
 
         if account:
-            if item.transaction_type == TransactionType.INCOME:
+            if item.transaction_type == TransactionType.INCOME.value:
                 account.current_balance += item.amount
             else:
                 account.current_balance -= item.amount

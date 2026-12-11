@@ -200,6 +200,38 @@ export class FinancialApiService {
     );
   }
 
+  parseStatementWithAi(
+    fileName: string,
+    sanitizedLines: string[],
+  ): Observable<{
+    statement_period: string;
+    transactions: {
+      transaction_date: string;
+      description: string;
+      amount: string | number;
+      transaction_type: 'income' | 'expense';
+      reference_number: string | null;
+      installment_current: number | null;
+      installment_total: number | null;
+    }[];
+  }> {
+    return this.http.post<{
+      statement_period: string;
+      transactions: {
+        transaction_date: string;
+        description: string;
+        amount: string | number;
+        transaction_type: 'income' | 'expense';
+        reference_number: string | null;
+        installment_current: number | null;
+        installment_total: number | null;
+      }[];
+    }>(`${this.apiUrl}/ai/parse-statement`, {
+      file_name: fileName,
+      sanitized_lines: sanitizedLines,
+    });
+  }
+
   importStatement(payload: {
     account_id?: string | null;
     card_id?: string | null;

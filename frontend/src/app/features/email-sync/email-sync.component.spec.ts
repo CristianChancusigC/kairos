@@ -167,4 +167,103 @@ describe('EmailSyncComponent', () => {
 
     expect(comp.canSyncNow()).toBe(true);
   });
+
+  it('pagina los resultados de búsqueda y reinicia la página al cambiar el filtro', () => {
+    const fixture = TestBed.createComponent(EmailSyncComponent);
+    const comp = fixture.componentInstance;
+
+    const items = Array.from({ length: 13 }, (_, idx) => ({
+      gmail_message_id: `msg-${idx + 1}`,
+      subject: `Consumo ${idx + 1}`,
+      sender: 'notificaciones@pichincha.com',
+      status: idx < 11 ? ('imported' as const) : ('duplicate' as const),
+      reason: idx < 11 ? 'Guardado' : 'Ya existe',
+      amount: '10.00',
+      transaction_date: '2026-12-10',
+      transaction_type: 'expense' as const,
+      description: `Comercio ${idx + 1}`,
+      method: 'regex',
+      target_name: 'Cuenta Principal',
+    }));
+
+    comp.lastSyncResult.set({
+      checked: 13,
+      imported: 11,
+      duplicates: 2,
+      ignored: 0,
+      errors: 0,
+      status: 'connected',
+      last_sync_at: '2026-12-10T20:00:00Z',
+      items,
+    });
+
+    expect(comp.totalResultPages()).toBe(2);
+    expect(comp.pagedResultItems().length).toBe(10);
+
+    comp.nextResultPage();
+    expect(comp.resultPage()).toBe(2);
+    expect(comp.pagedResultItems().length).toBe(3);
+
+    comp.setResultFilter('duplicate');
+    expect(comp.resultPage()).toBe(1);
+    expect(comp.totalResultPages()).toBe(1);
+    expect(comp.pagedResultItems().length).toBe(2);
+  });
+
+  it('permite editar, eliminar un remitente con confirmación y refleja el alcance de búsqueda', async () => {
+    const initialRules = [
+      {
+        email: 'alertas@pichincha.com',
+        label: 'Pichincha',
+        account_id: 'a1',
+        card_id: null,
+      },
+      {
+        email: 'bancaenlinea@produbanco.com',
+        label: 'Produbanco',
+        account_id: null,
+        card_id: null,
+      },
+    ];
+    apiMock.getEmailSyncConfig.mockReturnValue(of(baseConfig({ sender_rules: initialRules })));
+
+    const fixture = TestBed.createComponent(EmailSyncComponent);
+    const comp = fixture.componentInstance;
+    const confirmService = TestBed.inject(ConfirmService);
+    vi.spyOn(confirmService, 'confirm').mockResolvedValue(true);
+
+    // Al desactivar uno, el resumen refleja la búsqueda selectiva
+    comp.toggleSenderSelection('bancaenlinea@produbanco.com', false);
+    expect(comp.searchScopeSummary()).toContain('1 de 2');
+    expect(comp.searchScopeSummary()).toContain('Pichincha');
+
+    // Editar primer remitente
+    const editedRules = [
+      {
+        email: 'notificaciones@pichincha.com',
+        label: 'Pichincha Nuevo',
+        account_id: 'a1',
+        card_id: null,
+      },
+      initialRules[1],
+    ];
+    apiMock.updateEmailSyncSenders.mockReturnValueOnce(of(baseConfig({ sender_rules: editedRules })));
+
+    comp.openEditSender(initialRules[0]);
+    comp.editSenderEmail = 'Notificaciones@Pichincha.com';
+    comp.editSenderLabel = 'Pichincha Nuevo';
+    comp.saveEditedSender();
+
+    expect(apiMock.updateEmailSyncSenders).toHaveBeenCalledWith(editedRules);
+    expect(comp.editingSenderOriginalEmail()).toBeNull();
+
+    // Eliminar segundo remitente desde el menú de la fila
+    apiMock.updateEmailSyncSenders.mockReturnValueOnce(
+      of(baseConfig({ sender_rules: [editedRules[0]] })),
+    );
+
+    await comp.removeSender('bancaenlinea@produbanco.com');
+    expect(apiMock.updateEmailSyncSenders).toHaveBeenLastCalledWith([editedRules[0]]);
+    expect(comp.config()?.sender_rules.length).toBe(1);
+  });
 });

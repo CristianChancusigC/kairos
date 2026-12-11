@@ -15,6 +15,7 @@ export interface ParsedStatement {
   statementPeriod: string; // Ej: 2026-11
   transactions: ParsedTransaction[];
   rawLinesPreview: string[]; // Útil para depurar plantillas nuevas
+  sanitizedLines?: string[]; // Líneas anonimizadas completas para fallback IA si no coincide plantilla
 }
 
 export interface StatementParser {

@@ -16,7 +16,10 @@
                 <p class="truncate font-semibold">{{ g.name }}</p>
                 <p class="text-xs text-muted">Prioridad {{ priorityLabel(g.priority) }} · {{ g.status }} · Límite {{ g.deadline }}</p>
               </div>
-              <span class="money text-lg font-extrabold">{{ g.percentage_completed }}%</span>
+              <div class="flex shrink-0 items-center gap-1">
+                <span class="money text-lg font-extrabold">{{ g.percentage_completed }}%</span>
+                <app-action-menu [items]="goalMenu" [ariaLabel]="'Opciones para meta ' + g.name" (selected)="onGoalAction($event, g.goal_id, g.name)" />
+              </div>
             </div>
             <p class="money mt-2 text-sm text-muted">{{ money(g.current_amount) }} de {{ money(g.target_amount) }}</p>
             <div class="mt-2 h-2 overflow-hidden rounded-full bg-line">
@@ -24,7 +27,6 @@
             </div>
             <div class="mt-4 flex gap-2">
               <button type="button" class="btn btn-primary !py-1.5" (click)="startContribution(g.goal_id, g.name)">+ Aportar</button>
-              <button type="button" class="btn btn-ghost !p-1.5 text-loss" title="Eliminar meta" (click)="remove(g.goal_id, g.name)" [attr.aria-label]="'Eliminar meta ' + g.name"><app-icon name="trash" /></button>
             </div>
           </li>
         }
