@@ -164,6 +164,130 @@ def test_parse_pichincha_credit_card_html_with_3_digit_suffix_and_comma_decimal(
     assert outcome.transaction.is_card is True
 
 
+def test_parse_produbanco_service_payment():
+    body = """
+    Estimado/a
+    TITULAR PRUEBA
+    Fecha y Hora: 4/Diciembre/2026 8:05
+    Transacción: Pago de Servicio Combos Claro
+    Canal: Página Web
+    Te informamos que el siguiente pago se ha realizado.
+    Detalle
+    Suministro: 104739705
+    Monto: USD 10.50
+    Cuenta Débito: XXXXXXXXXXXXX00374
+    Descripción: Combos Claro
+    Referencia: 104739705
+    Atentamente Produbanco
+    """
+    outcome = parse_email_transaction(
+        subject="Notificación Produbanco",
+        body=body,
+        fallback_date=date(2026, 12, 4),
+        ai_provider=None,
+    )
+    assert outcome.status == "parsed"
+    assert outcome.method == "regex"
+    assert outcome.transaction is not None
+    assert outcome.transaction.amount == Decimal("10.50")
+    assert outcome.transaction.transaction_date == date(2026, 12, 4)
+    assert outcome.transaction.description == "Combos Claro"
+    assert outcome.transaction.transaction_type == "expense"
+    assert outcome.transaction.last4 == "0374"
+    assert outcome.transaction.reference_number == "104739705"
+
+
+def test_parse_produbanco_outgoing_transfer_accredited_to_beneficiary():
+    body = """
+    Estimado/a
+    TITULAR PRUEBA
+    Fecha y Hora: 10/12/2026 06:58:36
+    Transacción: Transferencia Acreditada Produbanco
+    Detalle
+    Beneficiario: OTRO USUARIO
+    Banco Beneficiario: Produbanco
+    Cuenta Beneficiario: XXXXXX88201
+    Monto: $300.00
+    Descripción: Envio
+    Canal: App Móvil
+    Referencia: 122318738
+    """
+    outcome = parse_email_transaction(
+        subject="Notificación",
+        body=body,
+        fallback_date=date(2026, 12, 10),
+        ai_provider=None,
+    )
+    assert outcome.status == "parsed"
+    assert outcome.method == "regex"
+    assert outcome.transaction is not None
+    assert outcome.transaction.amount == Decimal("300.00")
+    assert outcome.transaction.transaction_date == date(2026, 12, 10)
+    assert outcome.transaction.description == "Envio"
+    assert outcome.transaction.transaction_type == "expense"
+    assert outcome.transaction.last4 is None
+    assert outcome.transaction.destination_last4 == "8201"
+    assert outcome.transaction.reference_number == "122318738"
+
+
+def test_parse_produbanco_incoming_transfer_mmddyyyy():
+    body = """
+    Estimado/a
+    TITULAR PRUEBA
+    Te confirmamos que OTRO USUARIO ha realizado una transferencia a tu cuenta en Produbanco.
+    Fecha y Hora: 09/21/2026 20:17:45
+    Transacción: Transferencia recibida Produbanco
+    Detalle
+    Banco Destino: Produbanco
+    Cuenta Destino: XXXXXX00374
+    Monto: $160.00
+    Descripción: Transferencia Local
+    Referencia: 120544669
+    """
+    outcome = parse_email_transaction(
+        subject="Notificación",
+        body=body,
+        fallback_date=date(2026, 9, 21),
+        ai_provider=None,
+    )
+    assert outcome.status == "parsed"
+    assert outcome.method == "regex"
+    assert outcome.transaction is not None
+    assert outcome.transaction.amount == Decimal("160.00")
+    assert outcome.transaction.transaction_date == date(2026, 9, 21)
+    assert outcome.transaction.description == "Transferencia Local"
+    assert outcome.transaction.transaction_type == "income"
+    assert outcome.transaction.last4 == "0374"
+    assert outcome.transaction.destination_last4 is None
+    assert outcome.transaction.reference_number == "120544669"
+
+
+def test_parse_produbanco_flexiahorro_withdrawal():
+    body = """
+    Estimado/a,
+    TITULAR PRUEBA
+    Te informamos que realizaste un retiro de tu FlexiAhorro Ahorrar por ahorrar.
+    El monto de USD 10.00 fue acreditado en tu cuenta XXXXXX00374.
+    Detalle de la transacción:
+    Fecha y hora: 09/14/2026 15:07:37
+    Transacción: Retiro de dinero de FlexiAhorro
+    """
+    outcome = parse_email_transaction(
+        subject="Notificación",
+        body=body,
+        fallback_date=date(2026, 9, 14),
+        ai_provider=None,
+    )
+    assert outcome.status == "parsed"
+    assert outcome.method == "regex"
+    assert outcome.transaction is not None
+    assert outcome.transaction.amount == Decimal("10.00")
+    assert outcome.transaction.transaction_date == date(2026, 9, 14)
+    assert outcome.transaction.description == "Retiro de dinero de FlexiAhorro"
+    assert outcome.transaction.transaction_type == "income"
+    assert outcome.transaction.last4 == "0374"
+
+
 def test_non_transactional_otp_email_is_ignored_without_llm():
     outcome = parse_email_transaction(
         subject="NOTIFICACION BANCO PICHINCHA",

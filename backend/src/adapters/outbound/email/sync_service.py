@@ -135,6 +135,7 @@ def sync_user_gmail(
     ai_provider: AIProviderPort | None,
     *,
     lookback_days: int | None = None,
+    sender_emails: list[str] | None = None,
     max_messages: int = 50,
 ) -> EmailSyncSummary:
     if config.status == "disconnected" or not config.encrypted_refresh_token:
@@ -146,11 +147,19 @@ def sync_user_gmail(
         if email:
             rules_by_email[email] = raw
 
-    senders = list(rules_by_email.keys())
-    if not senders:
-        raise ValueError(
-            "Configura al menos un remitente bancario antes de buscar movimientos."
-        )
+    if sender_emails is not None:
+        requested = {s.strip().lower() for s in sender_emails if s and s.strip()}
+        senders = [email for email in rules_by_email if email in requested]
+        if not senders:
+            raise ValueError(
+                "Selecciona al menos un remitente configurado para buscar movimientos."
+            )
+    else:
+        senders = list(rules_by_email.keys())
+        if not senders:
+            raise ValueError(
+                "Configura al menos un remitente bancario antes de buscar movimientos."
+            )
 
     plain_refresh = decrypt_token(config.encrypted_refresh_token)
 

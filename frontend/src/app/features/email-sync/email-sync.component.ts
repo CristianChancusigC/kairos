@@ -66,7 +66,38 @@ export class EmailSyncComponent {
   readonly selectedBankId = signal('');
   newSenderTarget = '';
 
+  // Filtros y selección para búsqueda selectiva de remitentes
+  readonly listBankFilterId = signal('');
+  readonly listKindFilter = signal<'all' | 'account' | 'card' | 'unassigned'>('all');
+  readonly selectedSyncSenders = signal<Set<string>>(new Set());
+
   readonly bankNames = computed(() => new Map(this.store.banks().map((b) => [b.id, b.name])));
+
+  readonly visibleSenderRules = computed(() => {
+    const rules = this.config()?.sender_rules ?? [];
+    const bankId = this.listBankFilterId();
+    const kind = this.listKindFilter();
+    return rules.filter((rule) => {
+      if (bankId && this.ruleBankId(rule) !== bankId) return false;
+      if (kind === 'account' && !rule.account_id) return false;
+      if (kind === 'card' && !rule.card_id) return false;
+      if (kind === 'unassigned' && (rule.account_id || rule.card_id)) return false;
+      return true;
+    });
+  });
+
+  readonly selectedSyncSenderList = computed(() => {
+    const rules = this.config()?.sender_rules ?? [];
+    const selected = this.selectedSyncSenders();
+    return rules.map((r) => r.email).filter((email) => selected.has(email));
+  });
+
+  readonly allVisibleSendersSelected = computed(() => {
+    const visible = this.visibleSenderRules();
+    if (visible.length === 0) return false;
+    const selected = this.selectedSyncSenders();
+    return visible.every((r) => selected.has(r.email));
+  });
 
   readonly filteredAccounts = computed(() => {
     const bankId = this.selectedBankId();
@@ -102,7 +133,7 @@ export class EmailSyncComponent {
     return Boolean(
       cfg &&
         cfg.status === 'connected' &&
-        cfg.sender_rules.length > 0 &&
+        this.selectedSyncSenderList().length > 0 &&
         !this.syncing() &&
         !this.connecting() &&
         !this.disconnecting(),
@@ -130,6 +161,7 @@ export class EmailSyncComponent {
     this.api.getEmailSyncConfig().subscribe({
       next: (cfg) => {
         this.config.set(cfg);
+        this.selectedSyncSenders.set(new Set(cfg.sender_rules.map((r) => r.email)));
         this.loading.set(false);
       },
       error: (err) => {
@@ -137,6 +169,57 @@ export class EmailSyncComponent {
         this.toast.error(errorDetail(err, 'No se pudo cargar la configuración de correo'));
       },
     });
+  }
+
+  ruleBankId(rule: EmailSenderRule): string | null {
+    if (rule.account_id) {
+      return this.store.accounts().find((a) => a.id === rule.account_id)?.bank_id ?? null;
+    }
+    if (rule.card_id) {
+      return this.store.cards().find((c) => c.id === rule.card_id)?.bank_id ?? null;
+    }
+    return null;
+  }
+
+  ruleBankName(rule: EmailSenderRule): string | null {
+    const bid = this.ruleBankId(rule);
+    return bid ? (this.bankNames().get(bid) ?? null) : null;
+  }
+
+  isSenderSelected(email: string): boolean {
+    return this.selectedSyncSenders().has(email);
+  }
+
+  toggleSenderSelection(email: string, checked: boolean): void {
+    this.selectedSyncSenders.update((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(email);
+      else next.delete(email);
+      return next;
+    });
+  }
+
+  toggleAllVisibleSenders(checked: boolean): void {
+    const visibleEmails = this.visibleSenderRules().map((r) => r.email);
+    this.selectedSyncSenders.update((prev) => {
+      const next = new Set(prev);
+      for (const email of visibleEmails) {
+        if (checked) next.add(email);
+        else next.delete(email);
+      }
+      return next;
+    });
+  }
+
+  selectOnlyVisibleSenders(): void {
+    this.selectedSyncSenders.set(new Set(this.visibleSenderRules().map((r) => r.email)));
+  }
+
+  selectAllSenders(): void {
+    const all = this.config()?.sender_rules.map((r) => r.email) ?? [];
+    this.listBankFilterId.set('');
+    this.listKindFilter.set('all');
+    this.selectedSyncSenders.set(new Set(all));
   }
 
   accountLabel(acc: FinancialAccount): string {
@@ -237,8 +320,13 @@ export class EmailSyncComponent {
   syncNow(): void {
     if (!this.canSyncNow()) return;
 
+    const totalConfigured = this.config()?.sender_rules.length ?? 0;
+    const selectedEmails = this.selectedSyncSenderList();
+    const senderFilter =
+      selectedEmails.length < totalConfigured ? selectedEmails : undefined;
+
     this.syncing.set(true);
-    this.api.triggerEmailSync(this.syncLookbackDays).subscribe({
+    this.api.triggerEmailSync(this.syncLookbackDays, senderFilter).subscribe({
       next: (res) => {
         this.syncing.set(false);
         this.resultFilter.set('all');
@@ -357,7 +445,19 @@ export class EmailSyncComponent {
     this.savingSenders.set(true);
     this.api.updateEmailSyncSenders(rules).subscribe({
       next: (updated) => {
+        const prevEmails = new Set((this.config()?.sender_rules ?? []).map((r) => r.email));
+        const validEmails = new Set(updated.sender_rules.map((r) => r.email));
         this.config.set(updated);
+        this.selectedSyncSenders.update((prev) => {
+          const next = new Set<string>();
+          for (const email of validEmails) {
+            // Conserva selección previa y marca automáticamente cualquier remitente recién agregado
+            if (prev.has(email) || !prevEmails.has(email)) {
+              next.add(email);
+            }
+          }
+          return next;
+        });
         this.savingSenders.set(false);
         onSuccess?.();
         this.toast.success(successMsg);

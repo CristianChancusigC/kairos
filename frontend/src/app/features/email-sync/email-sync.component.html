@@ -54,10 +54,22 @@
             type="button"
             class="btn"
             [disabled]="!canSyncNow()"
-            [title]="cfg.sender_rules.length === 0 ? 'Agrega al menos un remitente abajo primero' : 'Buscar correos nuevos ahora'"
+            [title]="
+              cfg.sender_rules.length === 0
+                ? 'Agrega al menos un remitente abajo primero'
+                : selectedSyncSenderList().length === 0
+                  ? 'Marca al menos un remitente abajo para buscar'
+                  : 'Buscar correos nuevos en los remitentes seleccionados'
+            "
             (click)="syncNow()"
           >
-            {{ syncing() ? 'Buscando correos...' : 'Buscar movimientos ahora' }}
+            @if (syncing()) {
+              Buscando correos...
+            } @else if (cfg.sender_rules.length > 0 && selectedSyncSenderList().length < cfg.sender_rules.length) {
+              Buscar ahora ({{ selectedSyncSenderList().length }} de {{ cfg.sender_rules.length }})
+            } @else {
+              Buscar movimientos ahora
+            }
           </button>
 
           @if (cfg.status !== 'disconnected') {
@@ -386,59 +398,135 @@
           description="Agrega al menos un correo bancario (ej. servicios@ o notificaciones@) para limitar exactamente qué mensajes se consultarán."
         />
       } @else {
+        <!-- Filtro por banco / tipo y selección rápida de qué remitentes buscar -->
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-canvas/60 px-3 py-2 text-xs">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-medium text-muted">Filtrar lista:</span>
+            <select
+              class="field !w-auto !py-1 text-xs"
+              aria-label="Filtrar remitentes por banco"
+              [ngModel]="listBankFilterId()"
+              (ngModelChange)="listBankFilterId.set($event)"
+            >
+              <option value="">Todos los bancos</option>
+              @for (bank of store.banks(); track bank.id) {
+                <option [value]="bank.id">{{ bank.name }}</option>
+              }
+            </select>
+            <select
+              class="field !w-auto !py-1 text-xs"
+              aria-label="Filtrar remitentes por tipo de destino"
+              [ngModel]="listKindFilter()"
+              (ngModelChange)="listKindFilter.set($event)"
+            >
+              <option value="all">Cuentas y tarjetas</option>
+              <option value="account">Solo cuentas</option>
+              <option value="card">Solo tarjetas</option>
+              <option value="unassigned">Sin destino asignado</option>
+            </select>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="money text-muted">
+              Seleccionados para buscar: <strong class="text-fg">{{ selectedSyncSenderList().length }}/{{ cfg.sender_rules.length }}</strong>
+            </span>
+            @if (listBankFilterId() || listKindFilter() !== 'all') {
+              <button type="button" class="btn !px-2 !py-1 text-[11px]" (click)="selectOnlyVisibleSenders()">
+                Buscar solo filtrados ({{ visibleSenderRules().length }})
+              </button>
+            }
+            @if (selectedSyncSenderList().length < cfg.sender_rules.length) {
+              <button type="button" class="btn btn-ghost !px-2 !py-1 text-[11px] text-brand" (click)="selectAllSenders()">
+                Seleccionar todos
+              </button>
+            }
+          </div>
+        </div>
+
         <div class="overflow-x-auto rounded-xl border border-line">
           <table class="w-full text-sm">
             <thead>
               <tr class="border-b border-line text-left text-xs uppercase tracking-wide text-muted">
+                <th class="w-10 px-3 py-2.5">
+                  <input
+                    type="checkbox"
+                    class="h-4 w-4 accent-[var(--color-primary)]"
+                    aria-label="Seleccionar remitentes visibles"
+                    [checked]="allVisibleSendersSelected()"
+                    [disabled]="visibleSenderRules().length === 0"
+                    (change)="toggleAllVisibleSenders($any($event.target).checked)"
+                  />
+                </th>
                 <th class="px-3 py-2.5">Remitente</th>
-                <th class="px-3 py-2.5">Alias</th>
+                <th class="px-3 py-2.5">Alias / Banco</th>
                 <th class="px-3 py-2.5">Cuenta / tarjeta destino</th>
                 <th class="px-3 py-2.5 text-right">Acciones</th>
               </tr>
             </thead>
             <tbody>
-              @for (rule of cfg.sender_rules; track rule.email) {
-                <tr class="border-b border-line/60 last:border-0">
-                  <td class="px-3 py-2.5 font-medium">{{ rule.email }}</td>
-                  <td class="px-3 py-2.5 text-muted">{{ rule.label || '—' }}</td>
-                  <td class="px-3 py-2.5">
-                    <select
-                      class="field !w-auto max-w-[280px] !py-1 text-xs"
-                      [attr.aria-label]="'Destino para ' + rule.email"
-                      [ngModel]="ruleTargetValue(rule)"
-                      (ngModelChange)="updateRuleTarget(rule.email, $event)"
-                      [disabled]="savingSenders()"
-                    >
-                      <option value="">Sin asignar (detectar luego)</option>
-                      @if (store.accounts().length > 0) {
-                        <optgroup label="Cuentas">
-                          @for (acc of store.accounts(); track acc.id) {
-                            <option [value]="'account:' + acc.id">{{ accountLabel(acc) }}</option>
-                          }
-                        </optgroup>
-                      }
-                      @if (store.cards().length > 0) {
-                        <optgroup label="Tarjetas">
-                          @for (card of store.cards(); track card.id) {
-                            <option [value]="'card:' + card.id">{{ cardLabel(card) }}</option>
-                          }
-                        </optgroup>
-                      }
-                    </select>
-                  </td>
-                  <td class="px-3 py-2.5 text-right">
-                    <button
-                      type="button"
-                      class="btn btn-ghost !p-1.5 text-loss"
-                      title="Eliminar remitente"
-                      [attr.aria-label]="'Eliminar ' + rule.email"
-                      [disabled]="savingSenders()"
-                      (click)="removeSender(rule.email)"
-                    >
-                      <app-icon name="trash" />
-                    </button>
+              @if (visibleSenderRules().length === 0) {
+                <tr>
+                  <td colspan="5" class="px-3 py-6 text-center text-xs text-muted">
+                    No hay remitentes que coincidan con el filtro seleccionado.
                   </td>
                 </tr>
+              } @else {
+                @for (rule of visibleSenderRules(); track rule.email) {
+                  <tr class="border-b border-line/60 last:border-0">
+                    <td class="px-3 py-2.5">
+                      <input
+                        type="checkbox"
+                        class="h-4 w-4 accent-[var(--color-primary)]"
+                        [attr.aria-label]="'Incluir en búsqueda ' + rule.email"
+                        [checked]="isSenderSelected(rule.email)"
+                        (change)="toggleSenderSelection(rule.email, $any($event.target).checked)"
+                      />
+                    </td>
+                    <td class="px-3 py-2.5 font-medium">{{ rule.email }}</td>
+                    <td class="px-3 py-2.5 text-muted">
+                      <span>{{ rule.label || '—' }}</span>
+                      @if (ruleBankName(rule); as bName) {
+                        <span class="ml-1.5 rounded-full border border-line bg-canvas px-2 py-0.5 text-[11px]">{{ bName }}</span>
+                      }
+                    </td>
+                    <td class="px-3 py-2.5">
+                      <select
+                        class="field !w-auto max-w-[280px] !py-1 text-xs"
+                        [attr.aria-label]="'Destino para ' + rule.email"
+                        [ngModel]="ruleTargetValue(rule)"
+                        (ngModelChange)="updateRuleTarget(rule.email, $event)"
+                        [disabled]="savingSenders()"
+                      >
+                        <option value="">Sin asignar (detectar luego)</option>
+                        @if (store.accounts().length > 0) {
+                          <optgroup label="Cuentas">
+                            @for (acc of store.accounts(); track acc.id) {
+                              <option [value]="'account:' + acc.id">{{ accountLabel(acc) }}</option>
+                            }
+                          </optgroup>
+                        }
+                        @if (store.cards().length > 0) {
+                          <optgroup label="Tarjetas">
+                            @for (card of store.cards(); track card.id) {
+                              <option [value]="'card:' + card.id">{{ cardLabel(card) }}</option>
+                            }
+                          </optgroup>
+                        }
+                      </select>
+                    </td>
+                    <td class="px-3 py-2.5 text-right">
+                      <button
+                        type="button"
+                        class="btn btn-ghost !p-1.5 text-loss"
+                        title="Eliminar remitente"
+                        [attr.aria-label]="'Eliminar ' + rule.email"
+                        [disabled]="savingSenders()"
+                        (click)="removeSender(rule.email)"
+                      >
+                        <app-icon name="trash" />
+                      </button>
+                    </td>
+                  </tr>
+                }
               }
             </tbody>
           </table>
