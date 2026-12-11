@@ -74,18 +74,27 @@ class TriggerEmailSyncRequest(BaseModel):
     lookback_days: int | None = Field(default=None, ge=1, le=30)
 
 
+SyncItemStatus = Literal[
+    "imported", "internal_transfer", "duplicate", "ignored", "error"
+]
+
+
 class SyncedTransactionItem(BaseModel):
+    status: SyncItemStatus
     transaction_date: str
     description: str
-    amount: Decimal
-    transaction_type: str
+    subject: str | None = None
+    amount: Decimal | None = None
+    transaction_type: str | None = None
     method: str
     target_name: str | None = None
+    reason: str | None = None
 
 
 class TriggerEmailSyncResponse(BaseModel):
     checked: int
     imported: int
+    internal_transfers: int = 0
     duplicates: int
     ignored: int
     errors: int

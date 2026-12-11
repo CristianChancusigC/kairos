@@ -122,13 +122,20 @@ def import_statement(
             skipped_count += 1
             continue
 
-        # Conciliación 1-a-1 con movimientos ya registrados por Gmail (±2 días, mismo monto)
+        # Conciliación 1-a-1 con movimientos ya registrados por Gmail (±2 días, mismo monto),
+        # incluyendo transferencias internas (expense <-> transfer_out, income <-> transfer_in).
+        matching_types = (
+            [TransactionType.EXPENSE.value, TransactionType.TRANSFER_OUT.value]
+            if item.transaction_type == TransactionType.EXPENSE
+            else [TransactionType.INCOME.value, TransactionType.TRANSFER_IN.value]
+        )
         gmail_match = find_fuzzy_duplicate_transaction(
             db,
             user_id=current_user.id,
             amount=item.amount,
             transaction_date=item.transaction_date,
             transaction_type=item.transaction_type.value,
+            allowed_types=matching_types,
             account_id=payload.account_id,
             card_id=payload.card_id,
             reference_number=item.reference_number,

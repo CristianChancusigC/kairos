@@ -256,18 +256,24 @@ export interface EmailSyncConfig {
   google_configured: boolean;
 }
 
+export type SyncItemStatus = 'imported' | 'internal_transfer' | 'duplicate' | 'ignored' | 'error';
+
 export interface SyncedTransactionItem {
+  status: SyncItemStatus;
   transaction_date: string;
   description: string;
-  amount: string;
-  transaction_type: 'income' | 'expense';
+  subject?: string | null;
+  amount: string | null;
+  transaction_type: 'income' | 'expense' | 'transfer_in' | 'transfer_out' | null;
   method: string;
   target_name: string | null;
+  reason?: string | null;
 }
 
 export interface EmailSyncRunResponse {
   checked: number;
   imported: number;
+  internal_transfers?: number;
   duplicates: number;
   ignored: number;
   errors: number;

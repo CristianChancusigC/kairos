@@ -56,6 +56,7 @@ class ParsedEmailTransaction:
     description: str
     transaction_type: Literal["income", "expense"]
     last4: str | None = None
+    destination_last4: str | None = None
     reference_number: str | None = None
     is_card: bool = False
 
@@ -65,6 +66,7 @@ class EmailParseOutcome:
     status: Literal["parsed", "ignored"]
     transaction: ParsedEmailTransaction | None
     method: Literal["regex", "llm", "ignored"]
+    reason: str | None = None
 
 
 def parse_decimal_amount(raw: str) -> Decimal | None:
@@ -212,6 +214,17 @@ def _extract_origin_last4(body: str) -> tuple[str | None, bool]:
     return None, False
 
 
+def _extract_destination_last4(body: str) -> str | None:
+    """Extrae los últimos 3-4 dígitos de 'Cuenta destino' en transferencias bancarias."""
+    dest_block = re.search(
+        r"(?is)cuenta\s+(?:de\s+)?(?:destino|beneficiaria|acreditada).*?(?:n[uú]mero\s+de\s+cuenta|cuenta)\s*:?\s*[*xX\s]*(\d{3,4})\b",
+        body,
+    )
+    if dest_block:
+        return dest_block.group(1)
+    return None
+
+
 def _detect_transaction_type(subject: str, body: str) -> Literal["income", "expense"]:
     lower = f"{subject}\n{body}".lower()
     if any(hint in lower for hint in INCOME_HINTS):
@@ -304,6 +317,7 @@ def parse_email_with_regex(
     reference_number = re.sub(r"\s+", "", ref_raw)[:64] if ref_raw else None
 
     last4, is_card = _extract_origin_last4(body)
+    destination_last4 = _extract_destination_last4(body)
     if not is_card and re.search(
         r"(?i)notificaci[oó]n\s+de\s+consumos|tarjeta\s+de\s+cr[eé]dito|has\s+realizado\s+un\s+consumo",
         f"{subject}\n{body}",
@@ -318,6 +332,7 @@ def parse_email_with_regex(
         description=description,
         transaction_type=tx_type,
         last4=last4,
+        destination_last4=destination_last4,
         reference_number=reference_number,
         is_card=is_card,
     )
@@ -330,14 +345,24 @@ def parse_email_transaction(
     ai_provider: AIProviderPort | None = None,
 ) -> EmailParseOutcome:
     if is_non_transactional_email(subject, body):
-        return EmailParseOutcome(status="ignored", transaction=None, method="ignored")
+        return EmailParseOutcome(
+            status="ignored",
+            transaction=None,
+            method="ignored",
+            reason="Correo no transaccional (código OTP, inicio de sesión o aviso informativo).",
+        )
 
     regex_tx = parse_email_with_regex(subject, body, fallback_date)
     if regex_tx is not None:
         return EmailParseOutcome(status="parsed", transaction=regex_tx, method="regex")
 
     if ai_provider is None:
-        return EmailParseOutcome(status="ignored", transaction=None, method="ignored")
+        return EmailParseOutcome(
+            status="ignored",
+            transaction=None,
+            method="ignored",
+            reason="No coincide con un movimiento bancario reconocido.",
+        )
 
     sanitized = sanitize_email_text(body)
     ai_data = ai_provider.extract_email_transaction(
@@ -346,16 +371,31 @@ def parse_email_transaction(
         fallback_date=fallback_date.isoformat(),
     )
     if not ai_data or not ai_data.get("is_transaction"):
-        return EmailParseOutcome(status="ignored", transaction=None, method="ignored")
+        return EmailParseOutcome(
+            status="ignored",
+            transaction=None,
+            method="ignored",
+            reason="La IA determinó que el correo no corresponde a un movimiento financiero.",
+        )
 
     raw_amount = ai_data.get("amount")
     amount = parse_decimal_amount(str(raw_amount)) if raw_amount is not None else None
     if amount is None:
-        return EmailParseOutcome(status="ignored", transaction=None, method="ignored")
+        return EmailParseOutcome(
+            status="ignored",
+            transaction=None,
+            method="ignored",
+            reason="No se pudo identificar un monto válido en el correo.",
+        )
 
     raw_desc = str(ai_data.get("description") or "").strip()
     if not raw_desc:
-        return EmailParseOutcome(status="ignored", transaction=None, method="ignored")
+        return EmailParseOutcome(
+            status="ignored",
+            transaction=None,
+            method="ignored",
+            reason="No se pudo identificar el comercio o concepto del movimiento.",
+        )
 
     raw_date = str(ai_data.get("transaction_date") or "")
     tx_date = parse_email_date(raw_date, fallback_date) if raw_date else fallback_date
@@ -365,8 +405,11 @@ def parse_email_transaction(
         "income" if raw_type == "income" else "expense"
     )
 
-    raw_last4 = str(ai_data.get("last4") or "").strip()
-    last4 = raw_last4[-4:] if re.fullmatch(r"\d{4}", raw_last4[-4:]) else None
+    raw_last4 = re.sub(r"\D", "", str(ai_data.get("last4") or ""))
+    last4 = raw_last4[-4:] if len(raw_last4) >= 3 else None
+
+    raw_dest4 = re.sub(r"\D", "", str(ai_data.get("destination_last4") or ""))
+    destination_last4 = raw_dest4[-4:] if len(raw_dest4) >= 3 else None
 
     raw_ref = str(ai_data.get("reference_number") or "").strip()
     ref_num = raw_ref[:64] if raw_ref else None
@@ -379,6 +422,7 @@ def parse_email_transaction(
             description=raw_desc[:120],
             transaction_type=tx_type,
             last4=last4,
+            destination_last4=destination_last4,
             reference_number=ref_num,
             is_card=bool(ai_data.get("is_card")),
         ),

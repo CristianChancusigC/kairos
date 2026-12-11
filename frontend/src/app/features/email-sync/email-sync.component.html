@@ -120,37 +120,96 @@
         <div class="rounded-xl border border-line bg-canvas p-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="text-sm font-bold">Resultado de la última búsqueda</h3>
-            <div class="money flex flex-wrap gap-2 text-xs">
-              <span class="rounded-full bg-surface px-2.5 py-0.5 text-muted border border-line">Revisados: {{ res.checked }}</span>
-              <span class="rounded-full bg-gain/15 px-2.5 py-0.5 font-semibold text-gain">Guardados: {{ res.imported }}</span>
-              <span class="rounded-full bg-caution/15 px-2.5 py-0.5 text-caution">Duplicados: {{ res.duplicates }}</span>
-              <span class="rounded-full bg-surface px-2.5 py-0.5 text-muted border border-line">Omitidos: {{ res.ignored }}</span>
+            <div class="money flex flex-wrap gap-1.5 text-xs" role="group" aria-label="Filtrar resultados de búsqueda">
+              <button
+                type="button"
+                class="rounded-full border px-2.5 py-0.5 font-medium transition"
+                [class]="resultFilter() === 'all' ? 'border-brand bg-brand/15 text-brand' : 'border-line bg-surface text-muted hover:text-fg'"
+                (click)="resultFilter.set('all')"
+              >
+                Todos ({{ res.checked }})
+              </button>
+              <button
+                type="button"
+                class="rounded-full border px-2.5 py-0.5 font-semibold transition"
+                [class]="resultFilter() === 'saved' ? 'border-gain bg-gain/20 text-gain' : 'border-transparent bg-gain/10 text-gain hover:border-gain/40'"
+                (click)="resultFilter.set('saved')"
+              >
+                Guardados ({{ res.imported }})
+              </button>
+              <button
+                type="button"
+                class="rounded-full border px-2.5 py-0.5 font-semibold transition"
+                [class]="resultFilter() === 'duplicate' ? 'border-caution bg-caution/20 text-caution' : 'border-transparent bg-caution/10 text-caution hover:border-caution/40'"
+                (click)="resultFilter.set('duplicate')"
+              >
+                Duplicados ({{ res.duplicates }})
+              </button>
+              <button
+                type="button"
+                class="rounded-full border px-2.5 py-0.5 font-medium transition"
+                [class]="resultFilter() === 'ignored' ? 'border-brand bg-brand/15 text-fg' : 'border-line bg-surface text-muted hover:text-fg'"
+                (click)="resultFilter.set('ignored')"
+              >
+                Omitidos ({{ res.ignored }})
+              </button>
               @if (res.errors > 0) {
-                <span class="rounded-full bg-loss/15 px-2.5 py-0.5 font-semibold text-loss">Errores: {{ res.errors }}</span>
+                <button
+                  type="button"
+                  class="rounded-full border px-2.5 py-0.5 font-semibold transition"
+                  [class]="resultFilter() === 'error' ? 'border-loss bg-loss/20 text-loss' : 'border-transparent bg-loss/10 text-loss hover:border-loss/40'"
+                  (click)="resultFilter.set('error')"
+                >
+                  Errores ({{ res.errors }})
+                </button>
               }
             </div>
           </div>
 
-          @if (res.items.length > 0) {
+          @if (filteredResultItems().length > 0) {
             <ul class="mt-3 divide-y divide-line/60 rounded-xl border border-line bg-surface">
-              @for (it of res.items; track $index) {
-                <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
-                  <div class="min-w-0">
-                    <span class="money text-muted">{{ it.transaction_date }}</span>
-                    <span class="mx-1.5 font-semibold text-fg">{{ it.description }}</span>
-                    @if (it.target_name) {
-                      <span class="rounded-full bg-canvas px-2 py-0.5 text-[11px] text-muted">{{ it.target_name }}</span>
+              @for (it of filteredResultItems(); track $index) {
+                <li class="flex flex-wrap items-start justify-between gap-2 px-3 py-2.5 text-xs">
+                  <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span
+                        class="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                        [class]="itemStatusBadge(it.status).css"
+                      >
+                        {{ itemStatusBadge(it.status).label }}
+                      </span>
+                      <span class="money text-muted">{{ it.transaction_date }}</span>
+                      <span class="font-semibold text-fg">{{ it.description }}</span>
+                      @if (it.target_name) {
+                        <span class="rounded-full bg-canvas px-2 py-0.5 text-[11px] text-muted">{{ it.target_name }}</span>
+                      }
+                      @if (it.method === 'regex' || it.method === 'llm') {
+                        <span class="rounded-full bg-assistant/10 px-1.5 py-0.5 text-[10px] uppercase text-assistant">
+                          {{ it.method }}
+                        </span>
+                      }
+                    </div>
+                    @if (it.reason) {
+                      <p class="mt-1 text-[11px] text-muted">{{ it.reason }}</p>
                     }
-                    <span class="ml-1 rounded-full bg-assistant/10 px-1.5 py-0.5 text-[10px] uppercase text-assistant">
-                      {{ it.method }}
-                    </span>
                   </div>
-                  <span class="money font-bold" [class]="it.transaction_type === 'income' ? 'text-gain' : 'text-loss'">
-                    {{ it.transaction_type === 'income' ? '+' : '-' }}{{ money(it.amount) }}
-                  </span>
+                  @if (it.amount !== null) {
+                    <span
+                      class="money shrink-0 font-bold"
+                      [class]="it.status === 'internal_transfer' ? 'text-brand' : (it.transaction_type === 'income' ? 'text-gain' : 'text-loss')"
+                    >
+                      @if (it.status === 'internal_transfer') {
+                        ⇄ {{ money(it.amount) }}
+                      } @else {
+                        {{ it.transaction_type === 'income' ? '+' : '-' }}{{ money(it.amount) }}
+                      }
+                    </span>
+                  }
                 </li>
               }
             </ul>
+          } @else {
+            <p class="mt-3 text-xs text-muted">No hay correos en esta categoría para la última búsqueda.</p>
           }
         </div>
       }
