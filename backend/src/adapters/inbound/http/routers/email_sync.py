@@ -15,15 +15,22 @@ from src.adapters.inbound.http.schemas.email_sync import (
     EmailSyncConfigResponse,
     GoogleOAuthConnectRequest,
     SenderRule,
+    SyncedTransactionItem,
+    TriggerEmailSyncRequest,
+    TriggerEmailSyncResponse,
     UpdateSendersRequest,
 )
+from src.adapters.outbound.ai.provider_adapter import get_ai_provider
+from src.adapters.outbound.email.gmail_client import GmailApiError
 from src.adapters.outbound.email.google_oauth import (
     GoogleOAuthConfigError,
     GoogleOAuthError,
+    GoogleTokenExpiredError,
     exchange_auth_code,
     is_google_oauth_configured,
     revoke_token,
 )
+from src.adapters.outbound.email.sync_service import sync_user_gmail
 from src.adapters.outbound.email.token_crypto import (
     TokenDecryptionError,
     TokenEncryptionConfigError,
@@ -37,6 +44,7 @@ from src.adapters.outbound.persistence.models.identity import (
     PaymentCardModel,
     UserModel,
 )
+from src.ports.ai_provider import AIProviderPort
 
 router = APIRouter(prefix="/email-sync", tags=["Email Sync"])
 logger = logging.getLogger(__name__)
@@ -269,3 +277,71 @@ def disconnect_google_gmail(
     db.commit()
     db.refresh(config)
     return _serialize_config(config)
+
+
+@router.post("/sync", response_model=TriggerEmailSyncResponse)
+def trigger_email_sync(
+    current_user: Annotated[UserModel, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    ai_provider: Annotated[AIProviderPort, Depends(get_ai_provider)],
+    payload: TriggerEmailSyncRequest | None = None,
+) -> TriggerEmailSyncResponse:
+    config = db.scalar(
+        select(EmailSyncConfigModel).where(
+            EmailSyncConfigModel.user_id == current_user.id
+        )
+    )
+    if config is None or config.status == "disconnected" or not config.encrypted_refresh_token:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Primero conecta tu cuenta de Gmail antes de buscar movimientos.",
+        )
+
+    try:
+        summary = sync_user_gmail(
+            db,
+            config,
+            ai_provider,
+            lookback_days=payload.lookback_days if payload else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except GoogleTokenExpiredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except (TokenDecryptionError, TokenEncryptionConfigError, GoogleOAuthConfigError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except (GmailApiError, GoogleOAuthError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+
+    return TriggerEmailSyncResponse(
+        checked=summary.checked,
+        imported=summary.imported,
+        duplicates=summary.duplicates,
+        ignored=summary.ignored,
+        errors=summary.errors,
+        status=summary.status,  # type: ignore[arg-type]
+        last_sync_at=summary.last_sync_at,
+        items=[
+            SyncedTransactionItem(
+                transaction_date=it.transaction_date,
+                description=it.description,
+                amount=it.amount,
+                transaction_type=it.transaction_type,
+                method=it.method,
+                target_name=it.target_name,
+            )
+            for it in summary.items
+        ],
+    )

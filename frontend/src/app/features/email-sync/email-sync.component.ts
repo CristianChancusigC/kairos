@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import type {
   EmailSenderRule,
   EmailSyncConfig,
+  EmailSyncRunResponse,
   FinancialAccount,
   PaymentCard,
 } from '../../core/models/financial.models';
@@ -13,7 +14,7 @@ import { GoogleIdentityService } from '../../core/services/google-identity.servi
 import { FinanceStore } from '../../core/state/finance.store';
 import { ConfirmService } from '../../core/ui/confirm.service';
 import { ToastService } from '../../core/ui/toast.service';
-import { errorDetail } from '../../core/utils/format';
+import { errorDetail, formatMoney } from '../../core/utils/format';
 import { EmptyStateComponent } from '../../shared/components/empty-state/empty-state.component';
 import { IconComponent } from '../../shared/components/icon/icon.component';
 import { SkeletonComponent } from '../../shared/components/skeleton/skeleton.component';
@@ -31,16 +32,20 @@ export class EmailSyncComponent {
   private readonly confirmService = inject(ConfirmService);
   private readonly toast = inject(ToastService);
   protected readonly store = inject(FinanceStore);
+  protected readonly money = formatMoney;
 
   readonly loading = signal(true);
   readonly config = signal<EmailSyncConfig | null>(null);
   readonly acceptingTerms = signal(false);
   readonly connecting = signal(false);
   readonly disconnecting = signal(false);
+  readonly syncing = signal(false);
   readonly savingSenders = signal(false);
+  readonly lastSyncResult = signal<EmailSyncRunResponse | null>(null);
 
   readonly termsChecked = signal(false);
   readonly showPrivacyDetails = signal(false);
+  syncLookbackDays = 7;
 
   // Formulario de nuevo remitente
   newSenderEmail = '';
@@ -73,6 +78,19 @@ export class EmailSyncComponent {
       cfg &&
         cfg.google_configured &&
         this.hasValidTerms() &&
+        !this.connecting() &&
+        !this.disconnecting() &&
+        !this.syncing(),
+    );
+  });
+
+  readonly canSyncNow = computed(() => {
+    const cfg = this.config();
+    return Boolean(
+      cfg &&
+        cfg.status === 'connected' &&
+        cfg.sender_rules.length > 0 &&
+        !this.syncing() &&
         !this.connecting() &&
         !this.disconnecting(),
     );
@@ -199,6 +217,49 @@ export class EmailSyncComponent {
       error: (err) => {
         this.disconnecting.set(false);
         this.toast.error(errorDetail(err, 'No se pudo desconectar Gmail'));
+      },
+    });
+  }
+
+  syncNow(): void {
+    if (!this.canSyncNow()) return;
+
+    this.syncing.set(true);
+    this.api.triggerEmailSync(this.syncLookbackDays).subscribe({
+      next: (res) => {
+        this.syncing.set(false);
+        this.lastSyncResult.set(res);
+        this.config.update((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: res.status,
+                last_sync_at: res.last_sync_at,
+                last_error: null,
+              }
+            : prev,
+        );
+
+        if (res.imported > 0) {
+          this.store.loadAll();
+          this.toast.success(
+            `Se guardaron ${res.imported} movimiento(s) nuevo(s) desde Gmail (${res.duplicates} duplicado(s), ${res.ignored} omitido(s)).`,
+          );
+        } else if (res.checked === 0) {
+          this.toast.success('No se encontraron correos nuevos para los remitentes configurados.');
+        } else {
+          this.toast.success(
+            `Revisión completada: ${res.checked} correo(s) nuevo(s), sin movimientos por agregar (${res.duplicates} duplicado(s), ${res.ignored} omitido(s)).`,
+          );
+        }
+      },
+      error: (err) => {
+        this.syncing.set(false);
+        if (err?.status === 409) {
+          // Token expirado (invalid_grant): recargamos el estado para mostrar "Expirado — Renovar"
+          this.loadConfig();
+        }
+        this.toast.error(errorDetail(err, 'No se pudo completar la búsqueda de correos'));
       },
     });
   }

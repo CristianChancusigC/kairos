@@ -8,6 +8,7 @@ from openai import AzureOpenAI, OpenAI
 from src.adapters.outbound.ai.prompts import (
     ADVISE_PURCHASE_SYSTEM_PROMPT,
     CATEGORIZE_SYSTEM_PROMPT,
+    EMAIL_EXTRACT_SYSTEM_PROMPT,
     build_chat_system_prompt,
 )
 from src.config import settings
@@ -131,6 +132,34 @@ class OpenAICompatibleAIAdapter:
         )
         return (final_resp.choices[0].message.content or "").strip(), used_tools
 
+    def extract_email_transaction(
+        self,
+        subject: str,
+        sanitized_body: str,
+        fallback_date: str,
+    ) -> dict[str, Any] | None:
+        user_payload = {
+            "subject": subject[:160],
+            "fallback_date": fallback_date,
+            "body": sanitized_body[:1500],
+        }
+        response = self._client.chat.completions.create(
+            model=self._model,
+            temperature=0,
+            response_format={"type": "json_object"},
+            messages=[
+                {"role": "system", "content": EMAIL_EXTRACT_SYSTEM_PROMPT},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            max_tokens=220,
+        )
+        raw = response.choices[0].message.content or "{}"
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            return None
+        return parsed if isinstance(parsed, dict) else None
+
 
 class MockAIAdapter:
     """Fallback local basado en palabras clave para pruebas sin consumir tokens."""
@@ -202,6 +231,14 @@ class MockAIAdapter:
             f"en {summary['period']} (flujo neto: ${summary['period_net_flow']})."
         )
         return reply, ["get_financial_summary"]
+
+    def extract_email_transaction(
+        self,
+        subject: str,
+        sanitized_body: str,
+        fallback_date: str,
+    ) -> dict[str, Any] | None:
+        return None
 
 
 def get_ai_provider() -> AIProviderPort:

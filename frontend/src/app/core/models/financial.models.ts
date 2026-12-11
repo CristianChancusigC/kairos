@@ -255,3 +255,23 @@ export interface EmailSyncConfig {
   has_refresh_token: boolean;
   google_configured: boolean;
 }
+
+export interface SyncedTransactionItem {
+  transaction_date: string;
+  description: string;
+  amount: string;
+  transaction_type: 'income' | 'expense';
+  method: string;
+  target_name: string | null;
+}
+
+export interface EmailSyncRunResponse {
+  checked: number;
+  imported: number;
+  duplicates: number;
+  ignored: number;
+  errors: number;
+  status: EmailSyncStatus;
+  last_sync_at: string | null;
+  items: SyncedTransactionItem[];
+}
