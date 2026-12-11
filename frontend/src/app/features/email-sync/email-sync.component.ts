@@ -8,6 +8,8 @@ import type {
   EmailSyncRunResponse,
   FinancialAccount,
   PaymentCard,
+  SyncItemStatus,
+  SyncedTransactionItem,
 } from '../../core/models/financial.models';
 import { FinancialApiService } from '../../core/services/financial-api.service';
 import { GoogleIdentityService } from '../../core/services/google-identity.service';
@@ -42,6 +44,17 @@ export class EmailSyncComponent {
   readonly syncing = signal(false);
   readonly savingSenders = signal(false);
   readonly lastSyncResult = signal<EmailSyncRunResponse | null>(null);
+  readonly resultFilter = signal<'all' | 'saved' | 'duplicate' | 'ignored' | 'error'>('all');
+
+  readonly filteredResultItems = computed<SyncedTransactionItem[]>(() => {
+    const items = this.lastSyncResult()?.items ?? [];
+    const filter = this.resultFilter();
+    if (filter === 'all') return items;
+    if (filter === 'saved') {
+      return items.filter((it) => it.status === 'imported' || it.status === 'internal_transfer');
+    }
+    return items.filter((it) => it.status === filter);
+  });
 
   readonly termsChecked = signal(false);
   readonly showPrivacyDetails = signal(false);
@@ -228,6 +241,7 @@ export class EmailSyncComponent {
     this.api.triggerEmailSync(this.syncLookbackDays).subscribe({
       next: (res) => {
         this.syncing.set(false);
+        this.resultFilter.set('all');
         this.lastSyncResult.set(res);
         this.config.update((prev) =>
           prev
@@ -262,6 +276,21 @@ export class EmailSyncComponent {
         this.toast.error(errorDetail(err, 'No se pudo completar la búsqueda de correos'));
       },
     });
+  }
+
+  itemStatusBadge(status: SyncItemStatus): { label: string; css: string } {
+    switch (status) {
+      case 'imported':
+        return { label: 'Guardado', css: 'bg-gain/15 text-gain' };
+      case 'internal_transfer':
+        return { label: 'Transferencia interna', css: 'bg-brand/15 text-brand' };
+      case 'duplicate':
+        return { label: 'Duplicado', css: 'bg-caution/15 text-caution' };
+      case 'ignored':
+        return { label: 'Omitido', css: 'bg-line text-muted' };
+      case 'error':
+        return { label: 'Error', css: 'bg-loss/15 text-loss' };
+    }
   }
 
   addSender(): void {

@@ -99,6 +99,7 @@ def test_parse_banco_pichincha_transfer_html_without_llm():
     assert outcome.transaction.transaction_date == date(2026, 12, 10)
     assert outcome.transaction.transaction_type == "expense"
     assert outcome.transaction.last4 == "4432"
+    assert outcome.transaction.destination_last4 == "0900"
     assert outcome.transaction.reference_number == "54728888"
     assert outcome.transaction.is_card is False
 

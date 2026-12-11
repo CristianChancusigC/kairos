@@ -328,6 +328,7 @@ def trigger_email_sync(
     return TriggerEmailSyncResponse(
         checked=summary.checked,
         imported=summary.imported,
+        internal_transfers=summary.internal_transfers,
         duplicates=summary.duplicates,
         ignored=summary.ignored,
         errors=summary.errors,
@@ -335,12 +336,15 @@ def trigger_email_sync(
         last_sync_at=summary.last_sync_at,
         items=[
             SyncedTransactionItem(
+                status=it.status,
                 transaction_date=it.transaction_date,
                 description=it.description,
+                subject=it.subject,
                 amount=it.amount,
                 transaction_type=it.transaction_type,
                 method=it.method,
                 target_name=it.target_name,
+                reason=it.reason,
             )
             for it in summary.items
         ],

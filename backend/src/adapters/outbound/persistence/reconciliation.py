@@ -19,6 +19,7 @@ def find_fuzzy_duplicate_transaction(
     amount: Decimal,
     transaction_date: date,
     transaction_type: str,
+    allowed_types: list[str] | None = None,
     account_id: uuid.UUID | None = None,
     card_id: uuid.UUID | None = None,
     reference_number: str | None = None,
@@ -32,11 +33,12 @@ def find_fuzzy_duplicate_transaction(
     """
     start_date = transaction_date - timedelta(days=window_days)
     end_date = transaction_date + timedelta(days=window_days)
+    types_to_match = allowed_types if allowed_types else [transaction_type]
 
     stmt = select(TransactionModel).where(
         TransactionModel.user_id == user_id,
         TransactionModel.amount == amount,
-        TransactionModel.transaction_type == transaction_type,
+        TransactionModel.transaction_type.in_(types_to_match),
         TransactionModel.transaction_date >= start_date,
         TransactionModel.transaction_date <= end_date,
     )

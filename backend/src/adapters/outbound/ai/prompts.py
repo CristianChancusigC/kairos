@@ -41,7 +41,9 @@ EMAIL_EXTRACT_SYSTEM_PROMPT = (
     "Responde ÚNICAMENTE un JSON válido con las claves: "
     '{"is_transaction": true|false, "amount": number|null, "transaction_date": "YYYY-MM-DD"|null, '
     '"description": string|null, "transaction_type": "expense"|"income", '
-    '"last4": "4 dígitos de cuenta/tarjeta o null", "reference_number": string|null, "is_card": true|false}. '
+    '"last4": "3 o 4 dígitos finales de cuenta origen o tarjeta, o null", '
+    '"destination_last4": "3 o 4 dígitos finales de cuenta destino si es transferencia, o null", '
+    '"reference_number": string|null, "is_card": true|false}. '
     "En description coloca un nombre corto y limpio del comercio o concepto (máximo 80 caracteres, sin datos personales)."
 )
 
