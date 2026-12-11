@@ -6,8 +6,8 @@ import { FinanceStore } from '../../core/state/finance.store';
 import { ConfirmService } from '../../core/ui/confirm.service';
 import { ToastService } from '../../core/ui/toast.service';
 import { errorDetail, formatMoney } from '../../core/utils/format';
+import { ActionMenuComponent, ActionMenuItem } from '../../shared/components/action-menu/action-menu.component';
 import { EmptyStateComponent } from '../../shared/components/empty-state/empty-state.component';
-import { IconComponent } from '../../shared/components/icon/icon.component';
 import { ModalComponent } from '../../shared/components/modal/modal.component';
 import { SkeletonComponent } from '../../shared/components/skeleton/skeleton.component';
 import { NumericOnlyDirective } from '../../shared/directives/numeric-only.directive';
@@ -16,7 +16,7 @@ type Dialog = 'goal' | 'contribute' | null;
 
 @Component({
   selector: 'app-goals',
-  imports: [FormsModule, ModalComponent, EmptyStateComponent, SkeletonComponent, IconComponent, NumericOnlyDirective],
+  imports: [FormsModule, ModalComponent, EmptyStateComponent, SkeletonComponent, ActionMenuComponent, NumericOnlyDirective],
   templateUrl: './goals.component.html',
 })
 export class GoalsComponent {
@@ -29,6 +29,9 @@ export class GoalsComponent {
   readonly dialog = signal<Dialog>(null);
   readonly saving = signal(false);
   readonly contributeGoal = signal<{ id: string; name: string } | null>(null);
+  readonly goalMenu: ActionMenuItem[] = [
+    { id: 'delete', label: 'Eliminar', icon: 'trash', danger: true },
+  ];
 
   goalName = '';
   goalTarget = 0;
@@ -39,6 +42,10 @@ export class GoalsComponent {
 
   constructor() {
     this.store.ensureLoaded();
+  }
+
+  onGoalAction(action: string, goalId: string, name: string): void {
+    if (action === 'delete') void this.remove(goalId, name);
   }
 
   close(): void {

@@ -21,8 +21,7 @@
         @for (cat of store.categories(); track cat.id) {
           <li class="flex items-center gap-1 rounded-xl border border-line bg-surface py-1 pl-3 pr-1 text-sm">
             <span class="font-medium">{{ cat.name }}</span>
-            <button type="button" class="btn btn-ghost !p-1.5" title="Editar" (click)="startEdit(cat)" [attr.aria-label]="'Editar ' + cat.name"><app-icon name="edit" /></button>
-            <button type="button" class="btn btn-ghost !p-1.5 text-loss" title="Eliminar" (click)="startDelete(cat)" [attr.aria-label]="'Eliminar ' + cat.name"><app-icon name="trash" /></button>
+            <app-action-menu [items]="categoryMenu" [ariaLabel]="'Opciones para ' + cat.name" (selected)="onCategoryAction($event, cat)" />
           </li>
         }
       </ul>
@@ -46,7 +45,7 @@
                   <p class="font-semibold">{{ b.category_name }}</p>
                   <p class="money text-xs text-muted">{{ money(b.spent_amount) }} de {{ money(b.limit_amount) }} · {{ b.percentage_used }}%</p>
                 </div>
-                <button type="button" class="btn btn-ghost !p-1.5 text-loss" title="Eliminar presupuesto" (click)="removeBudget(b.budget_id, b.category_name)" [attr.aria-label]="'Eliminar presupuesto de ' + b.category_name"><app-icon name="trash" /></button>
+                <app-action-menu [items]="budgetMenu" [ariaLabel]="'Opciones para presupuesto de ' + b.category_name" (selected)="onBudgetAction($event, b.budget_id, b.category_name)" />
               </div>
               <div class="mt-3 h-2 overflow-hidden rounded-full bg-line">
                 <div class="h-full rounded-full" [class]="barColor(b.status)" [style.width.%]="barWidth(b.percentage_used)"></div>

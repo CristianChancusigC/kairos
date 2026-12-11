@@ -17,15 +17,23 @@ import { FinanceStore } from '../../core/state/finance.store';
 import { ConfirmService } from '../../core/ui/confirm.service';
 import { ToastService } from '../../core/ui/toast.service';
 import { errorDetail, formatMoney } from '../../core/utils/format';
+import { ActionMenuComponent, ActionMenuItem } from '../../shared/components/action-menu/action-menu.component';
 import { EmptyStateComponent } from '../../shared/components/empty-state/empty-state.component';
-import { IconComponent } from '../../shared/components/icon/icon.component';
+import { ModalComponent } from '../../shared/components/modal/modal.component';
 import { SkeletonComponent } from '../../shared/components/skeleton/skeleton.component';
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 @Component({
   selector: 'app-email-sync',
-  imports: [FormsModule, DatePipe, EmptyStateComponent, IconComponent, SkeletonComponent],
+  imports: [
+    FormsModule,
+    DatePipe,
+    ActionMenuComponent,
+    EmptyStateComponent,
+    ModalComponent,
+    SkeletonComponent,
+  ],
   templateUrl: './email-sync.component.html',
 })
 export class EmailSyncComponent {
@@ -45,6 +53,19 @@ export class EmailSyncComponent {
   readonly savingSenders = signal(false);
   readonly lastSyncResult = signal<EmailSyncRunResponse | null>(null);
   readonly resultFilter = signal<'all' | 'saved' | 'duplicate' | 'ignored' | 'error'>('all');
+  readonly resultPage = signal(1);
+  readonly resultPageSize = 10;
+
+  readonly senderRowMenu: ActionMenuItem[] = [
+    { id: 'edit', label: 'Editar', icon: 'edit' },
+    { id: 'delete', label: 'Eliminar', icon: 'trash', danger: true },
+  ];
+
+  // Modal de edición de remitente
+  readonly editingSenderOriginalEmail = signal<string | null>(null);
+  editSenderEmail = '';
+  editSenderLabel = '';
+  editSenderTarget = '';
 
   readonly filteredResultItems = computed<SyncedTransactionItem[]>(() => {
     const items = this.lastSyncResult()?.items ?? [];
@@ -54,6 +75,26 @@ export class EmailSyncComponent {
       return items.filter((it) => it.status === 'imported' || it.status === 'internal_transfer');
     }
     return items.filter((it) => it.status === filter);
+  });
+
+  readonly totalResultPages = computed(() =>
+    Math.max(1, Math.ceil(this.filteredResultItems().length / this.resultPageSize)),
+  );
+
+  readonly pagedResultItems = computed<SyncedTransactionItem[]>(() => {
+    const list = this.filteredResultItems();
+    const safePage = Math.min(this.resultPage(), this.totalResultPages());
+    const start = (safePage - 1) * this.resultPageSize;
+    return list.slice(start, start + this.resultPageSize);
+  });
+
+  readonly resultRangeLabel = computed(() => {
+    const total = this.filteredResultItems().length;
+    if (total === 0) return '0 resultados';
+    const safePage = Math.min(this.resultPage(), this.totalResultPages());
+    const start = (safePage - 1) * this.resultPageSize + 1;
+    const end = Math.min(safePage * this.resultPageSize, total);
+    return `Mostrando ${start}–${end} de ${total}`;
   });
 
   readonly termsChecked = signal(false);
@@ -90,6 +131,24 @@ export class EmailSyncComponent {
     const rules = this.config()?.sender_rules ?? [];
     const selected = this.selectedSyncSenders();
     return rules.map((r) => r.email).filter((email) => selected.has(email));
+  });
+
+  readonly searchScopeSummary = computed(() => {
+    const rules = this.config()?.sender_rules ?? [];
+    if (rules.length === 0) {
+      return 'Agrega al menos un remitente abajo para habilitar la búsqueda.';
+    }
+    const selected = this.selectedSyncSenders();
+    const active = rules.filter((r) => selected.has(r.email));
+    if (active.length === 0) {
+      return 'Ningún remitente activo. Enciende al menos un interruptor "Buscar" abajo.';
+    }
+    if (active.length === rules.length) {
+      return `Se revisarán todos tus remitentes configurados (${rules.length}).`;
+    }
+    const labels = active.slice(0, 3).map((r) => r.label || r.email);
+    const extra = active.length > 3 ? ` y ${active.length - 3} más` : '';
+    return `Búsqueda selectiva en ${active.length} de ${rules.length}: ${labels.join(', ')}${extra}.`;
   });
 
   readonly allVisibleSendersSelected = computed(() => {
@@ -222,6 +281,10 @@ export class EmailSyncComponent {
     this.selectedSyncSenders.set(new Set(all));
   }
 
+  clearSelectedSenders(): void {
+    this.selectedSyncSenders.set(new Set());
+  }
+
   accountLabel(acc: FinancialAccount): string {
     const bank = this.bankNames().get(acc.bank_id);
     return bank ? `${bank} · ${acc.name} (${acc.masked_number})` : `${acc.name} (${acc.masked_number})`;
@@ -330,6 +393,7 @@ export class EmailSyncComponent {
       next: (res) => {
         this.syncing.set(false);
         this.resultFilter.set('all');
+        this.resultPage.set(1);
         this.lastSyncResult.set(res);
         this.config.update((prev) =>
           prev
@@ -381,6 +445,64 @@ export class EmailSyncComponent {
     }
   }
 
+  setResultFilter(filter: 'all' | 'saved' | 'duplicate' | 'ignored' | 'error'): void {
+    this.resultFilter.set(filter);
+    this.resultPage.set(1);
+  }
+
+  prevResultPage(): void {
+    this.resultPage.update((p) => Math.max(1, p - 1));
+  }
+
+  nextResultPage(): void {
+    this.resultPage.update((p) => Math.min(this.totalResultPages(), p + 1));
+  }
+
+  onSenderAction(action: string, rule: EmailSenderRule): void {
+    if (action === 'edit') this.openEditSender(rule);
+    else if (action === 'delete') void this.removeSender(rule.email);
+  }
+
+  openEditSender(rule: EmailSenderRule): void {
+    this.editingSenderOriginalEmail.set(rule.email);
+    this.editSenderEmail = rule.email;
+    this.editSenderLabel = rule.label ?? '';
+    this.editSenderTarget = this.ruleTargetValue(rule);
+  }
+
+  closeEditSender(): void {
+    this.editingSenderOriginalEmail.set(null);
+  }
+
+  saveEditedSender(): void {
+    const cfg = this.config();
+    const originalEmail = this.editingSenderOriginalEmail();
+    if (!cfg || !originalEmail || this.savingSenders()) return;
+
+    const email = this.editSenderEmail.trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) {
+      this.toast.error('Ingresa un correo electrónico válido.');
+      return;
+    }
+    if (email !== originalEmail && cfg.sender_rules.some((r) => r.email === email)) {
+      this.toast.error('Ya existe otro remitente con ese correo.');
+      return;
+    }
+
+    const [kind, id] = this.editSenderTarget ? this.editSenderTarget.split(':') : ['', ''];
+    const updatedRule: EmailSenderRule = {
+      email,
+      label: this.editSenderLabel.trim() || null,
+      account_id: kind === 'account' && id ? id : null,
+      card_id: kind === 'card' && id ? id : null,
+    };
+
+    const nextRules = cfg.sender_rules.map((r) => (r.email === originalEmail ? updatedRule : r));
+    this.persistSenders(nextRules, 'Remitente actualizado', () => {
+      this.closeEditSender();
+    });
+  }
+
   addSender(): void {
     const cfg = this.config();
     if (!cfg || this.savingSenders()) return;
@@ -429,9 +551,17 @@ export class EmailSyncComponent {
     this.persistSenders(nextRules, 'Destino actualizado');
   }
 
-  removeSender(email: string): void {
+  async removeSender(email: string): Promise<void> {
     const cfg = this.config();
     if (!cfg || this.savingSenders()) return;
+
+    const ok = await this.confirmService.confirm({
+      title: 'Eliminar remitente',
+      message: `¿Eliminar "${email}" de tus remitentes monitoreados? Los movimientos ya guardados no se borrarán.`,
+      confirmLabel: 'Eliminar',
+      destructive: true,
+    });
+    if (!ok) return;
 
     const nextRules = cfg.sender_rules.filter((r) => r.email !== email);
     this.persistSenders(nextRules, 'Remitente eliminado');

@@ -1,6 +1,12 @@
 from decimal import Decimal
+from types import SimpleNamespace
 
-from src.adapters.inbound.http.routers.ai import _evaluate_purchase_risk, _months_diff
+from src.adapters.inbound.http.routers.ai import (
+    StatementAIParseRequest,
+    _evaluate_purchase_risk,
+    _months_diff,
+    parse_statement_with_ai,
+)
 
 
 def test_months_diff_across_years():
@@ -63,3 +69,61 @@ def test_installment_exceeding_35pct_of_income_is_high_risk():
         reference_net_flow=Decimal("400.00"),
     )
     assert risk == "high"
+
+
+def test_parse_statement_with_ai_filters_invalid_rows_and_infers_period():
+    class StubAI:
+        def parse_statement_lines(self, file_name, sanitized_lines):
+            return {
+                "statement_period": "invalido",
+                "transactions": [
+                    {
+                        "transaction_date": "2026-11-05",
+                        "description": "  SUPERMAXI   NORTE ",
+                        "amount": "42.5",
+                        "transaction_type": "expense",
+                        "reference_number": "REF-1",
+                    },
+                    {
+                        "transaction_date": "2026-11-06",
+                        "description": "NOMINA",
+                        "amount": 1200,
+                        "transaction_type": "income",
+                    },
+                    {
+                        "transaction_date": "fecha-mala",
+                        "description": "Descartar fecha",
+                        "amount": "10.00",
+                        "transaction_type": "expense",
+                    },
+                    {
+                        "transaction_date": "2026-02-30",
+                        "description": "Descartar fecha imposible",
+                        "amount": "15.00",
+                        "transaction_type": "expense",
+                    },
+                    {
+                        "transaction_date": "2026-11-07",
+                        "description": "Descartar cero",
+                        "amount": "0",
+                        "transaction_type": "expense",
+                    },
+                ],
+            }
+
+    res = parse_statement_with_ai(
+        payload=StatementAIParseRequest(
+            file_name="estado.pdf",
+            sanitized_lines=["2026-11-05 SUPERMAXI NORTE 42.50"],
+        ),
+        _current_user=SimpleNamespace(id="u1"),
+        ai_provider=StubAI(),
+    )
+
+    assert res.statement_period == "2026-11"
+    assert len(res.transactions) == 2
+    assert res.transactions[0].description == "SUPERMAXI NORTE"
+    assert res.transactions[0].amount == Decimal("42.50")
+    assert res.transactions[0].transaction_type == "expense"
+    assert res.transactions[1].transaction_type == "income"
+    assert res.transactions[1].amount == Decimal("1200.00")

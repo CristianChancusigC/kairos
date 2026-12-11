@@ -7,8 +7,8 @@ import { BalanceVisibilityService } from '../../core/ui/balance-visibility.servi
 import { ConfirmService } from '../../core/ui/confirm.service';
 import { ToastService } from '../../core/ui/toast.service';
 import { errorDetail, formatMoney } from '../../core/utils/format';
+import { ActionMenuComponent, ActionMenuItem } from '../../shared/components/action-menu/action-menu.component';
 import { EmptyStateComponent } from '../../shared/components/empty-state/empty-state.component';
-import { IconComponent } from '../../shared/components/icon/icon.component';
 import { ModalComponent } from '../../shared/components/modal/modal.component';
 import { SkeletonComponent } from '../../shared/components/skeleton/skeleton.component';
 import { NumericOnlyDirective } from '../../shared/directives/numeric-only.directive';
@@ -18,7 +18,7 @@ type DeleteMode = 'transfer' | 'purge';
 
 @Component({
   selector: 'app-accounts',
-  imports: [FormsModule, ModalComponent, EmptyStateComponent, SkeletonComponent, IconComponent, NumericOnlyDirective],
+  imports: [FormsModule, ModalComponent, EmptyStateComponent, SkeletonComponent, ActionMenuComponent, NumericOnlyDirective],
   templateUrl: './accounts.component.html',
 })
 export class AccountsComponent {
@@ -32,6 +32,10 @@ export class AccountsComponent {
   readonly dialog = signal<Dialog>(null);
   readonly editingId = signal<string | null>(null);
   readonly saving = signal(false);
+  readonly editDeleteMenu: ActionMenuItem[] = [
+    { id: 'edit', label: 'Editar', icon: 'edit' },
+    { id: 'delete', label: 'Eliminar', icon: 'trash', danger: true },
+  ];
   readonly selectedBankId = signal('');
   readonly bankNames = computed(() => new Map(this.store.banks().map((b) => [b.id, b.name])));
   readonly selectedBankName = computed(() => {
@@ -92,6 +96,21 @@ export class AccountsComponent {
     this.dialog.set(null);
     this.editingId.set(null);
     this.deleteTarget.set(null);
+  }
+
+  onBankAction(action: string, bank: Bank): void {
+    if (action === 'edit') this.editBank(bank);
+    else if (action === 'delete') void this.removeBank(bank);
+  }
+
+  onAccountAction(action: string, acc: FinancialAccount): void {
+    if (action === 'edit') this.editAccount(acc);
+    else if (action === 'delete') this.askDeleteAccount(acc);
+  }
+
+  onCardAction(action: string, card: PaymentCard): void {
+    if (action === 'edit') this.editCard(card);
+    else if (action === 'delete') void this.removeCard(card);
   }
 
   editBank(bank: Bank): void {

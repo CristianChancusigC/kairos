@@ -6,8 +6,8 @@ import { FinanceStore } from '../../core/state/finance.store';
 import { ConfirmService } from '../../core/ui/confirm.service';
 import { ToastService } from '../../core/ui/toast.service';
 import { errorDetail, formatMoney } from '../../core/utils/format';
+import { ActionMenuComponent, ActionMenuItem } from '../../shared/components/action-menu/action-menu.component';
 import { EmptyStateComponent } from '../../shared/components/empty-state/empty-state.component';
-import { IconComponent } from '../../shared/components/icon/icon.component';
 import { ModalComponent } from '../../shared/components/modal/modal.component';
 import { SkeletonComponent } from '../../shared/components/skeleton/skeleton.component';
 import { NumericOnlyDirective } from '../../shared/directives/numeric-only.directive';
@@ -16,7 +16,7 @@ type Dialog = 'category' | 'budget' | 'edit-category' | 'delete-category' | null
 
 @Component({
   selector: 'app-budgets',
-  imports: [FormsModule, ModalComponent, EmptyStateComponent, SkeletonComponent, IconComponent, NumericOnlyDirective],
+  imports: [FormsModule, ModalComponent, EmptyStateComponent, SkeletonComponent, ActionMenuComponent, NumericOnlyDirective],
   templateUrl: './budgets.component.html',
 })
 export class BudgetsComponent {
@@ -29,6 +29,13 @@ export class BudgetsComponent {
   readonly dialog = signal<Dialog>(null);
   readonly saving = signal(false);
   readonly targetCat = signal<Category | null>(null);
+  readonly categoryMenu: ActionMenuItem[] = [
+    { id: 'edit', label: 'Editar', icon: 'edit' },
+    { id: 'delete', label: 'Eliminar', icon: 'trash', danger: true },
+  ];
+  readonly budgetMenu: ActionMenuItem[] = [
+    { id: 'delete', label: 'Eliminar', icon: 'trash', danger: true },
+  ];
 
   catName = '';
   editName = '';
@@ -38,6 +45,15 @@ export class BudgetsComponent {
 
   constructor() {
     this.store.ensureLoaded();
+  }
+
+  onCategoryAction(action: string, cat: Category): void {
+    if (action === 'edit') this.startEdit(cat);
+    else if (action === 'delete') this.startDelete(cat);
+  }
+
+  onBudgetAction(action: string, budgetId: string, categoryName: string): void {
+    if (action === 'delete') void this.removeBudget(budgetId, categoryName);
   }
 
   close(): void {

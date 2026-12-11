@@ -20,12 +20,14 @@ export class StatementParserService {
     const parser = this.parsers.find((p) => p.canParse(lines));
 
     if (!parser) {
+      const sanitizedAll = lines.slice(0, 300).map((l) => this.anonymizer.sanitizeLine(l));
       return {
         parserName: 'No reconocido',
         fileHash,
         statementPeriod: new Date().toISOString().slice(0, 7),
         transactions: [],
-        rawLinesPreview: lines.slice(0, 60).map((l) => this.anonymizer.sanitizeLine(l)),
+        rawLinesPreview: sanitizedAll.slice(0, 60),
+        sanitizedLines: sanitizedAll,
       };
     }
 
@@ -36,6 +38,10 @@ export class StatementParserService {
       ...tx,
       description: this.anonymizer.sanitizeDescription(tx.description),
     }));
+
+    if (parsed.transactions.length === 0) {
+      parsed.sanitizedLines = lines.slice(0, 300).map((l) => this.anonymizer.sanitizeLine(l));
+    }
 
     return parsed;
   }

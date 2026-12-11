@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import type { Transaction } from '../../core/models/financial.models';
+import type { FinancialAccount, PaymentCard, Transaction } from '../../core/models/financial.models';
 import { FinancialApiService } from '../../core/services/financial-api.service';
 import { FinanceStore } from '../../core/state/finance.store';
 import { ConfirmService } from '../../core/ui/confirm.service';
@@ -29,6 +29,8 @@ export class TransactionsComponent {
 
   readonly dialogOpen = signal(false);
   readonly saving = signal(false);
+
+  readonly bankNames = computed(() => new Map(this.store.banks().map((b) => [b.id, b.name])));
 
   readonly columns: TableColumn[] = [
     { key: 'date', label: 'Fecha' },
@@ -62,7 +64,7 @@ export class TransactionsComponent {
         this.store
           .accounts()
           .filter((a) => !values['bank'] || a.bank_id === values['bank'])
-          .map((a) => ({ value: a.id, label: `${a.name} (${a.masked_number})` })),
+          .map((a) => ({ value: a.id, label: this.accountLabel(a) })),
       predicate: (tx, v) => tx.account_id === v,
     },
     {
@@ -72,7 +74,7 @@ export class TransactionsComponent {
         this.store
           .cards()
           .filter((c) => !values['bank'] || c.bank_id === values['bank'])
-          .map((c) => ({ value: c.id, label: `${c.name} (${c.masked_number})` })),
+          .map((c) => ({ value: c.id, label: this.cardLabel(c) })),
       predicate: (tx, v) => tx.card_id === v,
     },
     {
@@ -89,14 +91,63 @@ export class TransactionsComponent {
   readonly searchText = (tx: Transaction): string => `${tx.description} ${this.origin(tx)}`;
   readonly dateField = (tx: Transaction): string => tx.transaction_date;
 
-  txAccountId = '';
+  // Filtros y selección de cuenta/tarjeta en el modal "Registrar movimiento"
+  readonly txBankFilterId = signal('');
+  readonly txOriginKind = signal<'all' | 'account' | 'card'>('all');
+  txTarget = '';
   txType: 'income' | 'expense' = 'expense';
   txDate = new Date().toISOString().slice(0, 10);
   txDesc = '';
   txAmount = 0;
 
+  readonly modalAccounts = computed(() => {
+    if (this.txOriginKind() === 'card') return [];
+    const bankId = this.txBankFilterId();
+    const list = this.store.accounts();
+    return bankId ? list.filter((a) => a.bank_id === bankId) : list;
+  });
+
+  readonly modalCards = computed(() => {
+    if (this.txOriginKind() === 'account') return [];
+    const bankId = this.txBankFilterId();
+    const list = this.store.cards();
+    return bankId ? list.filter((c) => c.bank_id === bankId) : list;
+  });
+
   constructor() {
     this.store.ensureLoaded();
+  }
+
+  accountLabel(acc: FinancialAccount): string {
+    const bank = this.bankNames().get(acc.bank_id);
+    return bank ? `${bank} · ${acc.name} (${acc.masked_number})` : `${acc.name} (${acc.masked_number})`;
+  }
+
+  cardLabel(card: PaymentCard): string {
+    const bank = this.bankNames().get(card.bank_id);
+    return bank ? `${bank} · ${card.name} (${card.masked_number})` : `${card.name} (${card.masked_number})`;
+  }
+
+  onModalBankFilterChange(bankId: string): void {
+    this.txBankFilterId.set(bankId);
+    this.clearTargetIfHidden();
+  }
+
+  onModalKindFilterChange(kind: 'all' | 'account' | 'card'): void {
+    this.txOriginKind.set(kind);
+    this.clearTargetIfHidden();
+  }
+
+  private clearTargetIfHidden(): void {
+    if (!this.txTarget) return;
+    const [kind, id] = this.txTarget.split(':');
+    const stillVisible =
+      kind === 'account'
+        ? this.modalAccounts().some((a) => a.id === id)
+        : this.modalCards().some((c) => c.id === id);
+    if (!stillVisible) {
+      this.txTarget = '';
+    }
   }
 
   isIncome(tx: Transaction): boolean {
@@ -116,21 +167,25 @@ export class TransactionsComponent {
   origin(tx: Transaction): string {
     if (tx.account_id) {
       const acc = this.store.accounts().find((a) => a.id === tx.account_id);
-      return acc ? `${acc.name} (${acc.masked_number})` : 'Cuenta';
+      return acc ? this.accountLabel(acc) : 'Cuenta';
     }
     if (tx.card_id) {
       const card = this.store.cards().find((c) => c.id === tx.card_id);
-      return card ? `${card.name} (${card.masked_number})` : 'Tarjeta';
+      return card ? this.cardLabel(card) : 'Tarjeta';
     }
     return '—';
   }
 
   add(): void {
-    if (!this.txAccountId || !this.txDesc.trim() || this.txAmount <= 0) return;
+    if (!this.txTarget || !this.txDesc.trim() || this.txAmount <= 0) return;
+    const [kind, id] = this.txTarget.split(':');
+    if (!id || (kind !== 'account' && kind !== 'card')) return;
+
     this.saving.set(true);
     this.api
       .createTransaction({
-        account_id: this.txAccountId,
+        account_id: kind === 'account' ? id : null,
+        card_id: kind === 'card' ? id : null,
         transaction_type: this.txType,
         transaction_date: this.txDate,
         description: this.txDesc,

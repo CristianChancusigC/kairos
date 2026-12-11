@@ -75,18 +75,26 @@ describe('PdfImportComponent', () => {
 
   let parsePdfMock: ReturnType<typeof vi.fn>;
   let importStatementMock: ReturnType<typeof vi.fn>;
+  let parseStatementWithAiMock: ReturnType<typeof vi.fn>;
   let loadAllMock: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     parsePdfMock = vi.fn();
     importStatementMock = vi.fn();
+    parseStatementWithAiMock = vi.fn();
     loadAllMock = vi.fn();
 
     await TestBed.configureTestingModule({
       imports: [PdfImportComponent],
       providers: [
         { provide: StatementParserService, useValue: { parsePdf: parsePdfMock } },
-        { provide: FinancialApiService, useValue: { importStatement: importStatementMock } },
+        {
+          provide: FinancialApiService,
+          useValue: {
+            importStatement: importStatementMock,
+            parseStatementWithAi: parseStatementWithAiMock,
+          },
+        },
         {
           provide: FinanceStore,
           useValue: {
@@ -166,5 +174,48 @@ describe('PdfImportComponent', () => {
     expect(comp.items().map((i) => i.status)).toEqual(['imported', 'duplicate', 'imported']);
     // Una sola recarga global al finalizar el lote
     expect(loadAllMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('usa fallback de IA con líneas anonimizadas cuando la plantilla local no detecta movimientos', async () => {
+    const fixture = TestBed.createComponent(PdfImportComponent);
+    const comp = fixture.componentInstance;
+
+    parsePdfMock.mockResolvedValueOnce({
+      parserName: 'Formato no reconocido',
+      fileHash: 'hash-ai-1',
+      statementPeriod: '2026-11',
+      transactions: [],
+      rawLinesPreview: ['2026-11-05 SUPERMAXI 42.50'],
+      sanitizedLines: ['2026-11-05 SUPERMAXI 42.50'],
+    } satisfies ParsedStatement);
+
+    parseStatementWithAiMock.mockReturnValueOnce(
+      of({
+        statement_period: '2026-11',
+        transactions: [
+          {
+            transaction_date: '2026-11-05',
+            description: 'SUPERMAXI',
+            amount: '42.50',
+            transaction_type: 'expense',
+            reference_number: 'REF123',
+            installment_current: null,
+            installment_total: null,
+          },
+        ],
+      }),
+    );
+
+    const file = new File(['x'], 'estado-otro-banco.pdf', { type: 'application/pdf' });
+    await comp.processFiles([file]);
+
+    expect(parseStatementWithAiMock).toHaveBeenCalledWith('estado-otro-banco.pdf', [
+      '2026-11-05 SUPERMAXI 42.50',
+    ]);
+    expect(comp.items().length).toBe(1);
+    expect(comp.items()[0].status).toBe('ready');
+    expect(comp.items()[0].parsed?.parserName).toContain('IA');
+    expect(comp.items()[0].parsed?.transactions.length).toBe(1);
+    expect(comp.items()[0].parsed?.transactions[0].amount).toBe(42.5);
   });
 });

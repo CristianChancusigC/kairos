@@ -2,7 +2,7 @@ import calendar
 import re
 import uuid
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -99,6 +99,100 @@ def auto_categorize_transactions(
         processed=len(pending_txs),
         categorized=categorized,
         uncategorized=len(pending_txs) - categorized,
+    )
+
+
+class StatementAIParseRequest(BaseModel):
+    file_name: str = Field(default="estado-cuenta.pdf", max_length=200)
+    sanitized_lines: list[str] = Field(..., min_length=1, max_length=350)
+
+
+class StatementAIParsedTx(BaseModel):
+    transaction_date: str
+    description: str
+    amount: Decimal
+    transaction_type: Literal["income", "expense"]
+    reference_number: str | None = None
+    installment_current: int | None = None
+    installment_total: int | None = None
+
+
+class StatementAIParseResponse(BaseModel):
+    statement_period: str
+    transactions: list[StatementAIParsedTx]
+
+
+ISO_DATE_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
+
+
+@router.post("/parse-statement", response_model=StatementAIParseResponse)
+def parse_statement_with_ai(
+    payload: StatementAIParseRequest,
+    _current_user: Annotated[UserModel, Depends(get_current_user)],
+    ai_provider: Annotated[AIProviderPort, Depends(get_ai_provider)],
+) -> StatementAIParseResponse:
+    raw = ai_provider.parse_statement_lines(
+        file_name=payload.file_name,
+        sanitized_lines=payload.sanitized_lines,
+    )
+    fallback_period = date.today().strftime("%Y-%m")
+    if not raw:
+        return StatementAIParseResponse(statement_period=fallback_period, transactions=[])
+
+    raw_period = str(raw.get("statement_period") or "").strip()
+    statement_period = raw_period if MONTH_RE.match(raw_period) else fallback_period
+
+    valid_txs: list[StatementAIParsedTx] = []
+    for item in raw.get("transactions") or []:
+        if not isinstance(item, dict):
+            continue
+        tx_date = str(item.get("transaction_date") or "").strip()
+        if not ISO_DATE_RE.match(tx_date):
+            continue
+        try:
+            date.fromisoformat(tx_date)
+        except ValueError:
+            continue
+        desc = re.sub(r"\s+", " ", str(item.get("description") or "")).strip()[:120]
+        if not desc:
+            continue
+        try:
+            amount = _q2(Decimal(str(item.get("amount"))))
+        except (InvalidOperation, ValueError, TypeError):
+            continue
+        if amount <= 0:
+            continue
+
+        raw_type = str(item.get("transaction_type") or "expense").lower()
+        tx_type: Literal["income", "expense"] = (
+            "income" if raw_type == "income" else "expense"
+        )
+        raw_ref = item.get("reference_number")
+        ref_num = str(raw_ref).strip()[:64] if raw_ref else None
+
+        inst_cur = item.get("installment_current")
+        inst_tot = item.get("installment_total")
+        cur_val = int(inst_cur) if isinstance(inst_cur, int) and inst_cur > 0 else None
+        tot_val = int(inst_tot) if isinstance(inst_tot, int) and inst_tot > 0 else None
+
+        valid_txs.append(
+            StatementAIParsedTx(
+                transaction_date=tx_date,
+                description=desc,
+                amount=amount,
+                transaction_type=tx_type,
+                reference_number=ref_num,
+                installment_current=cur_val,
+                installment_total=tot_val,
+            )
+        )
+
+    if valid_txs and not MONTH_RE.match(raw_period):
+        statement_period = valid_txs[0].transaction_date[:7]
+
+    return StatementAIParseResponse(
+        statement_period=statement_period,
+        transactions=valid_txs,
     )
 
 

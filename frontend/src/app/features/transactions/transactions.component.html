@@ -57,12 +57,58 @@
 
 <app-modal [open]="dialogOpen()" title="Registrar movimiento" (closed)="dialogOpen.set(false)">
   <form id="tx-form" class="grid grid-cols-1 gap-3 sm:grid-cols-2" (ngSubmit)="add()">
+    <div>
+      <label class="field-label" for="tx-bank-filter">Banco</label>
+      <select
+        id="tx-bank-filter"
+        class="field"
+        name="txBankFilterId"
+        [ngModel]="txBankFilterId()"
+        (ngModelChange)="onModalBankFilterChange($event)"
+      >
+        <option value="">Todos los bancos</option>
+        @for (bank of store.banks(); track bank.id) {
+          <option [value]="bank.id">{{ bank.name }}</option>
+        }
+      </select>
+    </div>
+    <div>
+      <label class="field-label" for="tx-origin-kind">Medio</label>
+      <select
+        id="tx-origin-kind"
+        class="field"
+        name="txOriginKind"
+        [ngModel]="txOriginKind()"
+        (ngModelChange)="onModalKindFilterChange($event)"
+      >
+        <option value="all">Cuentas y tarjetas</option>
+        <option value="account">Solo cuentas</option>
+        <option value="card">Solo tarjetas</option>
+      </select>
+    </div>
     <div class="sm:col-span-2">
-      <label class="field-label" for="tx-account">Cuenta</label>
-      <select id="tx-account" class="field" [(ngModel)]="txAccountId" name="txAccountId" required>
-        <option value="">Selecciona cuenta...</option>
-        @for (acc of store.accounts(); track acc.id) {
-          <option [value]="acc.id">{{ acc.name }} ({{ money(acc.current_balance) }})</option>
+      <label class="field-label" for="tx-target">Cuenta o tarjeta</label>
+      <select id="tx-target" class="field" [(ngModel)]="txTarget" name="txTarget" required>
+        <option value="">
+          @if (modalAccounts().length === 0 && modalCards().length === 0) {
+            Sin cuentas ni tarjetas para este filtro
+          } @else {
+            Selecciona cuenta o tarjeta...
+          }
+        </option>
+        @if (modalAccounts().length > 0) {
+          <optgroup label="Cuentas">
+            @for (acc of modalAccounts(); track acc.id) {
+              <option [value]="'account:' + acc.id">{{ accountLabel(acc) }}</option>
+            }
+          </optgroup>
+        }
+        @if (modalCards().length > 0) {
+          <optgroup label="Tarjetas">
+            @for (card of modalCards(); track card.id) {
+              <option [value]="'card:' + card.id">{{ cardLabel(card) }}</option>
+            }
+          </optgroup>
         }
       </select>
     </div>
@@ -88,6 +134,6 @@
   </form>
   <div modal-footer class="contents">
     <button type="button" class="btn" (click)="dialogOpen.set(false)">Cancelar</button>
-    <button type="submit" form="tx-form" class="btn btn-primary" [disabled]="saving()">Registrar</button>
+    <button type="submit" form="tx-form" class="btn btn-primary" [disabled]="saving() || !txTarget">Registrar</button>
   </div>
 </app-modal>

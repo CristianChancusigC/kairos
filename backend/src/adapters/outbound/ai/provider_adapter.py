@@ -9,6 +9,7 @@ from src.adapters.outbound.ai.prompts import (
     ADVISE_PURCHASE_SYSTEM_PROMPT,
     CATEGORIZE_SYSTEM_PROMPT,
     EMAIL_EXTRACT_SYSTEM_PROMPT,
+    STATEMENT_PARSE_SYSTEM_PROMPT,
     build_chat_system_prompt,
 )
 from src.config import settings
@@ -160,6 +161,47 @@ class OpenAICompatibleAIAdapter:
             return None
         return parsed if isinstance(parsed, dict) else None
 
+    def parse_statement_lines(
+        self,
+        file_name: str,
+        sanitized_lines: list[str],
+    ) -> dict[str, Any] | None:
+        # Limitar entrada para cuidar tokens y evitar truncado de contexto
+        trimmed_lines: list[str] = []
+        total_chars = 0
+        for line in sanitized_lines[:300]:
+            cleaned = line.strip()[:220]
+            if not cleaned:
+                continue
+            if total_chars + len(cleaned) > 14000:
+                break
+            trimmed_lines.append(cleaned)
+            total_chars += len(cleaned) + 1
+
+        if not trimmed_lines:
+            return None
+
+        user_payload = {
+            "file_name": file_name[:120],
+            "lines": trimmed_lines,
+        }
+        response = self._client.chat.completions.create(
+            model=self._model,
+            temperature=0,
+            response_format={"type": "json_object"},
+            messages=[
+                {"role": "system", "content": STATEMENT_PARSE_SYSTEM_PROMPT},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+            ],
+            max_tokens=4000,
+        )
+        raw = response.choices[0].message.content or "{}"
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            return None
+        return parsed if isinstance(parsed, dict) else None
+
 
 class MockAIAdapter:
     """Fallback local basado en palabras clave para pruebas sin consumir tokens."""
@@ -237,6 +279,13 @@ class MockAIAdapter:
         subject: str,
         sanitized_body: str,
         fallback_date: str,
+    ) -> dict[str, Any] | None:
+        return None
+
+    def parse_statement_lines(
+        self,
+        file_name: str,
+        sanitized_lines: list[str],
     ) -> dict[str, Any] | None:
         return None
 

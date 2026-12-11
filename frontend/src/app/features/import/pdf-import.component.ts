@@ -4,6 +4,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import type { FinancialAccount, PaymentCard } from '../../core/models/financial.models';
+import { PiiAnonymizerService } from '../../core/pdf/pii-anonymizer.service';
 import type { ParsedStatement } from '../../core/pdf/statement-parser.models';
 import { StatementParserService } from '../../core/pdf/statement-parser.service';
 import { FinancialApiService } from '../../core/services/financial-api.service';
@@ -40,12 +41,15 @@ export interface BatchImportItem {
 })
 export class PdfImportComponent {
   private readonly parserService = inject(StatementParserService);
+  private readonly anonymizer = inject(PiiAnonymizerService);
   private readonly api = inject(FinancialApiService);
   private readonly toast = inject(ToastService);
   protected readonly store = inject(FinanceStore);
 
   readonly items = signal<BatchImportItem[]>([]);
   readonly dragging = signal(false);
+  readonly useAiFallback = signal(true);
+  readonly analyzingAiId = signal<string | null>(null);
 
   readonly parsing = signal(false);
   readonly parseCurrent = signal(0);
@@ -73,7 +77,7 @@ export class PdfImportComponent {
     return bankId ? list.filter((c) => c.bank_id === bankId) : list;
   });
 
-  readonly busy = computed(() => this.parsing() || this.saving());
+  readonly busy = computed(() => this.parsing() || this.saving() || this.analyzingAiId() !== null);
 
   readonly parsePercent = computed(() => {
     const total = this.parseTotal();
@@ -257,12 +261,25 @@ export class PdfImportComponent {
         this.parsingFileName.set(file.name);
 
         try {
-          const parsed = await this.parserService.parsePdf(file);
+          let parsed = await this.parserService.parsePdf(file);
           if (existingHashes.has(parsed.fileHash)) {
             skippedDuplicatesInSelection++;
             continue;
           }
           existingHashes.add(parsed.fileHash);
+
+          let aiError: string | undefined;
+          if (
+            parsed.transactions.length === 0 &&
+            this.useAiFallback() &&
+            (parsed.sanitizedLines?.length ?? 0) > 0
+          ) {
+            try {
+              parsed = await this.parseWithAi(file.name, parsed);
+            } catch (err) {
+              aiError = errorDetail(err, 'No se pudo analizar con IA.');
+            }
+          }
 
           const hasTx = parsed.transactions.length > 0;
           newItems.push({
@@ -273,7 +290,9 @@ export class PdfImportComponent {
             included: hasTx,
             expanded: false,
             status: hasTx ? 'ready' : 'empty',
-            errorMessage: hasTx ? undefined : 'No se detectaron movimientos con las plantillas compatibles.',
+            errorMessage: hasTx
+              ? undefined
+              : aiError || 'No se detectaron movimientos con las plantillas compatibles.',
           });
         } catch (err) {
           newItems.push({
@@ -309,6 +328,74 @@ export class PdfImportComponent {
       this.parsing.set(false);
       this.parsingFileName.set(null);
     }
+  }
+
+  canAnalyzeItemWithAi(item: BatchImportItem): boolean {
+    return (
+      item.status === 'empty' &&
+      Boolean(item.parsed?.sanitizedLines && item.parsed.sanitizedLines.length > 0)
+    );
+  }
+
+  async analyzeItemWithAi(item: BatchImportItem): Promise<void> {
+    if (this.busy() || !item.parsed || !this.canAnalyzeItemWithAi(item)) return;
+
+    this.analyzingAiId.set(item.id);
+    try {
+      const updatedParsed = await this.parseWithAi(item.fileName, item.parsed);
+      const hasTx = updatedParsed.transactions.length > 0;
+      this.patchItem(item.id, {
+        parsed: updatedParsed,
+        status: hasTx ? 'ready' : 'empty',
+        included: hasTx,
+        expanded: hasTx,
+        errorMessage: hasTx
+          ? undefined
+          : 'La IA tampoco detectó movimientos en las líneas anonimizadas.',
+      });
+      if (hasTx) {
+        this.toast.success(
+          `IA extrajo ${updatedParsed.transactions.length} movimiento(s) de ${item.fileName}.`,
+        );
+      } else {
+        this.toast.error(`No se encontraron movimientos con IA en ${item.fileName}.`);
+      }
+    } catch (err) {
+      this.toast.error(errorDetail(err, 'No se pudo analizar el PDF con IA'));
+    } finally {
+      this.analyzingAiId.set(null);
+    }
+  }
+
+  private async parseWithAi(fileName: string, base: ParsedStatement): Promise<ParsedStatement> {
+    const lines = base.sanitizedLines ?? [];
+    if (lines.length === 0) return base;
+
+    const res = await firstValueFrom(this.api.parseStatementWithAi(fileName, lines));
+    const txs = (res.transactions ?? [])
+      .map((tx) => {
+        const sanitized = this.anonymizer.sanitizeDescription(tx.description);
+        const description = (sanitized || tx.description || 'Movimiento').trim().slice(0, 255);
+        const amount = Math.round(Number(tx.amount) * 100) / 100;
+        return {
+          transaction_date: tx.transaction_date,
+          description,
+          amount,
+          transaction_type: tx.transaction_type,
+          reference_number: tx.reference_number ? tx.reference_number.slice(0, 64) : null,
+          installment_current: tx.installment_current ?? null,
+          installment_total: tx.installment_total ?? null,
+          selected: true,
+        };
+      })
+      .filter((tx) => Number.isFinite(tx.amount) && tx.amount > 0);
+
+    return {
+      ...base,
+      parserName: txs.length > 0 ? 'IA (anonimizado)' : base.parserName,
+      statementPeriod: res.statement_period || base.statementPeriod,
+      transactions: txs,
+    };
   }
 
   isImportable(item: BatchImportItem): boolean {

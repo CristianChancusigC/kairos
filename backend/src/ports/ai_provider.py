@@ -35,3 +35,11 @@ class AIProviderPort(Protocol):
     ) -> dict[str, Any] | None:
         """Extrae en JSON estructurado un movimiento desde texto anonimizado de correo bancario."""
         ...
+
+    def parse_statement_lines(
+        self,
+        file_name: str,
+        sanitized_lines: list[str],
+    ) -> dict[str, Any] | None:
+        """Extrae movimientos estructurados desde líneas anonimizadas de un PDF no reconocido."""
+        ...
