@@ -72,6 +72,7 @@ class EmailSyncConfigResponse(BaseModel):
 
 class TriggerEmailSyncRequest(BaseModel):
     lookback_days: int | None = Field(default=None, ge=1, le=30)
+    sender_emails: list[str] | None = Field(default=None, max_length=30)
 
 
 SyncItemStatus = Literal[

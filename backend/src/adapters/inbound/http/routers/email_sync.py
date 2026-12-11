@@ -303,6 +303,7 @@ def trigger_email_sync(
             config,
             ai_provider,
             lookback_days=payload.lookback_days if payload else None,
+            sender_emails=payload.sender_emails if payload else None,
         )
     except ValueError as exc:
         raise HTTPException(

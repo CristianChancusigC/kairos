@@ -24,12 +24,24 @@ INCOME_HINTS = (
     "recibiste una transferencia",
     "te transfirieron",
     "transferencia recibida",
-    "acreditaci",
+    "realizado una transferencia a tu cuenta",
+    "fue acreditado en tu cuenta",
+    "acreditado en tu cuenta",
     "depósito recibido",
     "deposito recibido",
     "abono en cuenta",
     "reembolso",
     "devoluci",
+)
+
+OUTGOING_HINTS = (
+    "cuenta beneficiario",
+    "banco beneficiario",
+    "cuenta débito",
+    "cuenta debito",
+    "pago de servicio",
+    "realizaste una transferencia",
+    "has realizado un consumo",
 )
 
 SPANISH_MONTHS: dict[str, int] = {
@@ -74,13 +86,10 @@ def parse_decimal_amount(raw: str) -> Decimal | None:
     if not cleaned:
         return None
 
-    # Determinar separador decimal (punto vs coma)
     if "," in cleaned and "." in cleaned:
         if cleaned.rfind(",") > cleaned.rfind("."):
-            # Formato 1.234,56
             cleaned = cleaned.replace(".", "").replace(",", ".")
         else:
-            # Formato 1,234.56
             cleaned = cleaned.replace(",", "")
     elif "," in cleaned:
         parts = cleaned.split(",")
@@ -98,16 +107,8 @@ def parse_decimal_amount(raw: str) -> Decimal | None:
 
 def parse_email_date(raw: str, fallback_date: date) -> date:
     s = raw.strip()
-    # DD/MM/YYYY o DD-MM-YYYY
-    m = re.search(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b", s)
-    if m:
-        day, month, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
-        try:
-            return date(year, month, day)
-        except ValueError:
-            pass
 
-    # YYYY-MM-DD o YYYY/MM/DD
+    # 1. YYYY-MM-DD o YYYY/MM/DD
     m = re.search(r"\b(\d{4})[/-](\d{1,2})[/-](\d{1,2})\b", s)
     if m:
         year, month, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
@@ -116,7 +117,7 @@ def parse_email_date(raw: str, fallback_date: date) -> date:
         except ValueError:
             pass
 
-    # DD-dic-2026 o DD de dic de 2026
+    # 2. D/Mes/YYYY o DD-dic-2026 o DD de dic de 2026 (ej. "4/Diciembre/2026 8:05")
     m = re.search(
         r"\b(\d{1,2})[\s\-/]+(?:de\s+)?([a-záéíóú]{3,})\.?[\s\-/]+(?:de\s+)?(\d{4})\b",
         s,
@@ -132,6 +133,30 @@ def parse_email_date(raw: str, fallback_date: date) -> date:
             except ValueError:
                 pass
 
+    # 3. DD/MM/YYYY (Pichincha) o MM/DD/YYYY (Produbanco): desambigua usando fallback_date
+    m = re.search(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b", s)
+    if m:
+        first, second, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        candidates: list[date] = []
+        try:
+            candidates.append(date(year, second, first))  # DD/MM/YYYY
+        except ValueError:
+            pass
+        try:
+            mdy = date(year, first, second)  # MM/DD/YYYY
+            if mdy not in candidates:
+                candidates.append(mdy)
+        except ValueError:
+            pass
+
+        if len(candidates) == 1:
+            return candidates[0]
+        if len(candidates) == 2:
+            dmy, mdy = candidates[0], candidates[1]
+            if abs((mdy - fallback_date).days) < abs((dmy - fallback_date).days):
+                return mdy
+            return dmy
+
     return fallback_date
 
 
@@ -144,24 +169,26 @@ def sanitize_email_text(text: str) -> str:
     """Elimina PII evidente (nombres en saludos, cédulas, correos, teléfonos) antes del fallback IA."""
     sanitized = re.sub(r"(?im)^hola[\s,]+[^\n]+$", "Hola, [TITULAR]", text)
     sanitized = re.sub(
+        r"(?im)^estimado(?:/a)?,?\s*\n[^\n]+$",
+        "Estimado/a\n[TITULAR]",
+        sanitized,
+    )
+    sanitized = re.sub(
         r"(?im)^tu\s+c[eé]dula\s+termina\s+en.*$", "[CEDULA_OCULTA]", sanitized
     )
     sanitized = re.sub(
-        r"(?im)^(nombre\s*(?:del\s*beneficiario)?\s*:?)\s+[^\n]+$",
+        r"(?im)^((?:nombre(?:\s+del\s+beneficiario)?|beneficiario)\s*:?)\s+[^\n]+$",
         r"\1 [BENEFICIARIO]",
         sanitized,
     )
-    # Quitar correos electrónicos y teléfonos celulares de Ecuador
     sanitized = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", "[EMAIL]", sanitized)
     sanitized = re.sub(r"\b09\d{8}\b", "[TELEFONO]", sanitized)
-    # Enmascarar números largos de 10+ dígitos (cédulas, cuentas completas)
     sanitized = re.sub(r"\b\d{10,}\b", "[NUM_OCULTO]", sanitized)
     return sanitized[:1500]
 
 
 def _extract_field(body: str, labels: tuple[str, ...]) -> str | None:
     for label in labels:
-        # Misma línea: "Monto: 2.50" o "Concepto   Regalo Navidad TCS"
         m = re.search(
             rf"(?im)^\s*{label}\s*:?[ \t]+([^\n]+?)\s*$",
             body,
@@ -169,7 +196,6 @@ def _extract_field(body: str, labels: tuple[str, ...]) -> str | None:
         if m and m.group(1).strip():
             return m.group(1).strip()
 
-        # Siguiente línea (cuando tablas HTML separan etiqueta y valor en 2 filas)
         m2 = re.search(
             rf"(?im)^\s*{label}\s*:?\s*\n\s*([^\n]+?)\s*$",
             body,
@@ -179,8 +205,19 @@ def _extract_field(body: str, labels: tuple[str, ...]) -> str | None:
     return None
 
 
-def _extract_origin_last4(body: str) -> tuple[str | None, bool]:
-    # 1. Sección "Cuenta de origen" -> Número de cuenta: ******4432
+def _detect_transaction_type(subject: str, body: str) -> Literal["income", "expense"]:
+    lower = f"{subject}\n{body}".lower()
+    if any(hint in lower for hint in INCOME_HINTS):
+        return TransactionType.INCOME.value
+    if any(hint in lower for hint in OUTGOING_HINTS):
+        return TransactionType.EXPENSE.value
+    return TransactionType.EXPENSE.value
+
+
+def _extract_origin_last4(
+    body: str, tx_type: Literal["income", "expense"]
+) -> tuple[str | None, bool]:
+    # 1. Sección "Cuenta de origen" (Pichincha) -> Número de cuenta: ******4432
     origin_block = re.search(
         r"(?is)cuenta\s+de\s+origen.*?(?:n[uú]mero\s+de\s+cuenta|cuenta)\s*:?\s*[*xX\s]*(\d{3,4})\b",
         body,
@@ -188,14 +225,38 @@ def _extract_origin_last4(body: str) -> tuple[str | None, bool]:
     if origin_block:
         return origin_block.group(1), False
 
-    # 2. Campo explícito "Tarjeta usada: 188" o "Tarjeta: XXXX7348" (puede venir con 3 o 4 dígitos)
-    card_field = _extract_field(body, (r"tarjeta\s+usada", r"n[uú]mero\s+de\s+tarjeta", r"tarjeta"))
+    # 2. Produbanco "Cuenta Débito: XXXXXXXXXXXXX00374"
+    debit_acc = _extract_field(body, (r"cuenta\s+d[eé]bito", r"cuenta\s+origen"))
+    if debit_acc:
+        m_digits = re.search(r"(\d{3,4})\b", debit_acc)
+        if m_digits:
+            return m_digits.group(1), False
+
+    # 3. Ingreso acreditado en cuenta propia: "acreditado en tu cuenta XXXXXX00374" o "Cuenta Destino: XXXXXX00374"
+    if tx_type == TransactionType.INCOME:
+        credited_inline = re.search(
+            r"(?i)acreditado\s+en\s+tu\s+cuenta\s+[*xX\s]*\d*?(\d{4})\b",
+            body,
+        )
+        if credited_inline:
+            return credited_inline.group(1), False
+
+        dest_as_own = _extract_field(body, (r"cuenta\s+destino",))
+        if dest_as_own:
+            m_digits = re.search(r"(\d{3,4})\b", dest_as_own)
+            if m_digits:
+                return m_digits.group(1), False
+
+    # 4. Tarjeta explícita: "Tarjeta usada: 188" o "Tarjeta: XXXX7348"
+    card_field = _extract_field(
+        body, (r"tarjeta\s+usada", r"n[uú]mero\s+de\s+tarjeta", r"tarjeta")
+    )
     if card_field:
         card_digits = re.search(r"(\d{3,4})\b", card_field)
         if card_digits:
             return card_digits.group(1), True
 
-    # 3. Tarjeta en línea: "Tarjeta ... XXXX7348" / "terminada en 7348" / "****7348"
+    # 5. Tarjeta en línea: "Tarjeta ... XXXX7348" / "terminada en 7348" / "****7348"
     card_match = re.search(
         r"(?i)tarjeta[^\n]*?(?:[*xX]{2,}|terminada\s+en\s+|finalizada\s+en\s+)(\d{3,4})\b",
         body,
@@ -203,8 +264,12 @@ def _extract_origin_last4(body: str) -> tuple[str | None, bool]:
     if card_match:
         return card_match.group(1), True
 
-    # 4. Genérico: cualquier número enmascarado ******4432 o XXXX7348
-    generic = re.search(r"(?:[*xX]{3,})\s*(\d{3,4})\b", body)
+    # 6. Si el correo solo menciona "Cuenta Beneficiario" (Produbanco saliente), NO tomarla como cuenta origen
+    if re.search(r"(?i)cuenta\s+beneficiario", body):
+        return None, False
+
+    # 7. Genérico: cualquier número enmascarado ******4432 o XXXX7348
+    generic = re.search(r"(?:[*xX]{3,})\s*\d*?(\d{4})\b", body)
     if generic:
         is_card = bool(
             re.search(r"(?i)tarjeta|consumo|visa|mastercard|diners|titanium", body)
@@ -214,8 +279,21 @@ def _extract_origin_last4(body: str) -> tuple[str | None, bool]:
     return None, False
 
 
-def _extract_destination_last4(body: str) -> str | None:
-    """Extrae los últimos 3-4 dígitos de 'Cuenta destino' en transferencias bancarias."""
+def _extract_destination_last4(
+    body: str, tx_type: Literal["income", "expense"]
+) -> str | None:
+    """Extrae últimos 3-4 dígitos de cuenta destino/beneficiario en transferencias salientes."""
+    if tx_type != TransactionType.EXPENSE:
+        return None
+
+    # Produbanco: "Cuenta Beneficiario: XXXXXX88201"
+    benef_acc = _extract_field(body, (r"cuenta\s+beneficiario", r"cuenta\s+destino"))
+    if benef_acc:
+        m_digits = re.search(r"(\d{3,4})\b", benef_acc)
+        if m_digits:
+            return m_digits.group(1)
+
+    # Pichincha: bloque "Cuenta destino\nNombre: ...\nNúmero de cuenta: ******0900"
     dest_block = re.search(
         r"(?is)cuenta\s+(?:de\s+)?(?:destino|beneficiaria|acreditada).*?(?:n[uú]mero\s+de\s+cuenta|cuenta)\s*:?\s*[*xX\s]*(\d{3,4})\b",
         body,
@@ -225,19 +303,12 @@ def _extract_destination_last4(body: str) -> str | None:
     return None
 
 
-def _detect_transaction_type(subject: str, body: str) -> Literal["income", "expense"]:
-    lower = f"{subject}\n{body}".lower()
-    if any(hint in lower for hint in INCOME_HINTS):
-        return TransactionType.INCOME.value
-    return TransactionType.EXPENSE.value
-
-
 def parse_email_with_regex(
     subject: str,
     body: str,
     fallback_date: date,
 ) -> ParsedEmailTransaction | None:
-    """Extrae consumos/transferencias de Banco Pichincha y notificaciones bancarias estándar."""
+    """Extrae consumos/transferencias de Banco Pichincha, Produbanco y notificaciones estándar."""
     amount_raw = _extract_field(
         body,
         (
@@ -248,9 +319,8 @@ def parse_email_with_regex(
         ),
     )
     if not amount_raw:
-        # Formato en línea: "por un valor de $25.40" / "por USD 25.40" / "consumo de $12.50"
         inline_amt = re.search(
-            r"(?i)(?:valor\s+de|monto\s+de|por|consumo\s+de|compra\s+de)\s*(?:usd|us\$|\$)?\s*([\d.,]+)",
+            r"(?i)(?:monto\s+de|valor\s+de|por|consumo\s+de|compra\s+de)\s*(?:usd|us\$|\$)?\s*([\d.,]+)",
             body,
         )
         if inline_amt:
@@ -263,7 +333,6 @@ def parse_email_with_regex(
     if amount is None:
         return None
 
-    # Descripción: Comercio / Establecimiento / Concepto / Servicio
     description = _extract_field(
         body,
         (
@@ -274,6 +343,7 @@ def parse_email_with_regex(
             r"motivo",
             r"descripci[oó]n",
             r"servicio",
+            r"transacci[oó]n",
         ),
     )
 
@@ -316,15 +386,14 @@ def parse_email_with_regex(
     )
     reference_number = re.sub(r"\s+", "", ref_raw)[:64] if ref_raw else None
 
-    last4, is_card = _extract_origin_last4(body)
-    destination_last4 = _extract_destination_last4(body)
+    tx_type = _detect_transaction_type(subject, body)
+    last4, is_card = _extract_origin_last4(body, tx_type)
+    destination_last4 = _extract_destination_last4(body, tx_type)
     if not is_card and re.search(
         r"(?i)notificaci[oó]n\s+de\s+consumos|tarjeta\s+de\s+cr[eé]dito|has\s+realizado\s+un\s+consumo",
         f"{subject}\n{body}",
     ):
         is_card = True
-
-    tx_type = _detect_transaction_type(subject, body)
 
     return ParsedEmailTransaction(
         amount=amount,

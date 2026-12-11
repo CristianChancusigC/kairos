@@ -253,8 +253,13 @@ export class FinancialApiService {
     return this.http.post<EmailSyncConfig>(`${this.apiUrl}/email-sync/disconnect`, {});
   }
 
-  triggerEmailSync(lookbackDays?: number): Observable<EmailSyncRunResponse> {
-    const body = lookbackDays ? { lookback_days: lookbackDays } : {};
+  triggerEmailSync(
+    lookbackDays?: number,
+    senderEmails?: string[],
+  ): Observable<EmailSyncRunResponse> {
+    const body: { lookback_days?: number; sender_emails?: string[] } = {};
+    if (lookbackDays) body.lookback_days = lookbackDays;
+    if (senderEmails && senderEmails.length > 0) body.sender_emails = senderEmails;
     return this.http.post<EmailSyncRunResponse>(`${this.apiUrl}/email-sync/sync`, body);
   }
 }
