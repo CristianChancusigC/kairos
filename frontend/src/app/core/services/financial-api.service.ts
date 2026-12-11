@@ -17,6 +17,7 @@ import type {
   DashboardSummary,
   EmailSenderRule,
   EmailSyncConfig,
+  EmailSyncRunResponse,
   FinancialAccount,
   GoalContributionCreate,
   GoalCreate,
@@ -250,5 +251,10 @@ export class FinancialApiService {
 
   disconnectGoogleGmail(): Observable<EmailSyncConfig> {
     return this.http.post<EmailSyncConfig>(`${this.apiUrl}/email-sync/disconnect`, {});
+  }
+
+  triggerEmailSync(lookbackDays?: number): Observable<EmailSyncRunResponse> {
+    const body = lookbackDays ? { lookback_days: lookbackDays } : {};
+    return this.http.post<EmailSyncRunResponse>(`${this.apiUrl}/email-sync/sync`, body);
   }
 }

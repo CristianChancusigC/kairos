@@ -26,3 +26,12 @@ class AIProviderPort(Protocol):
     ) -> tuple[str, list[str]]:
         """Ejecuta el ciclo de chat con tool-calling y devuelve (respuesta_final, tools_usadas)."""
         ...
+
+    def extract_email_transaction(
+        self,
+        subject: str,
+        sanitized_body: str,
+        fallback_date: str,
+    ) -> dict[str, Any] | None:
+        """Extrae en JSON estructurado un movimiento desde texto anonimizado de correo bancario."""
+        ...

@@ -39,13 +39,25 @@
             }
           </button>
 
+          <select
+            class="field !w-auto !py-2 text-xs"
+            aria-label="Rango de búsqueda"
+            [(ngModel)]="syncLookbackDays"
+            [disabled]="syncing() || cfg.status !== 'connected'"
+          >
+            <option [ngValue]="7">Últimos 7 días</option>
+            <option [ngValue]="15">Últimos 15 días</option>
+            <option [ngValue]="30">Últimos 30 días</option>
+          </select>
+
           <button
             type="button"
             class="btn"
-            disabled
-            title="La lectura y extracción de movimientos se activará en la Fase 2"
+            [disabled]="!canSyncNow()"
+            [title]="cfg.sender_rules.length === 0 ? 'Agrega al menos un remitente abajo primero' : 'Buscar correos nuevos ahora'"
+            (click)="syncNow()"
           >
-            Buscar movimientos ahora (Fase 2)
+            {{ syncing() ? 'Buscando correos...' : 'Buscar movimientos ahora' }}
           </button>
 
           @if (cfg.status !== 'disconnected') {
@@ -103,6 +115,45 @@
       <p class="text-xs text-muted">
         Nota: en modo de prueba de Google, la autorización dura aproximadamente <strong>7 días</strong>. Cuando expire, podrás renovarla en un clic o dejarla desconectada y seguir registrando movimientos manuales o por PDF sin interrupciones.
       </p>
+
+      @if (lastSyncResult(); as res) {
+        <div class="rounded-xl border border-line bg-canvas p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-bold">Resultado de la última búsqueda</h3>
+            <div class="money flex flex-wrap gap-2 text-xs">
+              <span class="rounded-full bg-surface px-2.5 py-0.5 text-muted border border-line">Revisados: {{ res.checked }}</span>
+              <span class="rounded-full bg-gain/15 px-2.5 py-0.5 font-semibold text-gain">Guardados: {{ res.imported }}</span>
+              <span class="rounded-full bg-caution/15 px-2.5 py-0.5 text-caution">Duplicados: {{ res.duplicates }}</span>
+              <span class="rounded-full bg-surface px-2.5 py-0.5 text-muted border border-line">Omitidos: {{ res.ignored }}</span>
+              @if (res.errors > 0) {
+                <span class="rounded-full bg-loss/15 px-2.5 py-0.5 font-semibold text-loss">Errores: {{ res.errors }}</span>
+              }
+            </div>
+          </div>
+
+          @if (res.items.length > 0) {
+            <ul class="mt-3 divide-y divide-line/60 rounded-xl border border-line bg-surface">
+              @for (it of res.items; track $index) {
+                <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                  <div class="min-w-0">
+                    <span class="money text-muted">{{ it.transaction_date }}</span>
+                    <span class="mx-1.5 font-semibold text-fg">{{ it.description }}</span>
+                    @if (it.target_name) {
+                      <span class="rounded-full bg-canvas px-2 py-0.5 text-[11px] text-muted">{{ it.target_name }}</span>
+                    }
+                    <span class="ml-1 rounded-full bg-assistant/10 px-1.5 py-0.5 text-[10px] uppercase text-assistant">
+                      {{ it.method }}
+                    </span>
+                  </div>
+                  <span class="money font-bold" [class]="it.transaction_type === 'income' ? 'text-gain' : 'text-loss'">
+                    {{ it.transaction_type === 'income' ? '+' : '-' }}{{ money(it.amount) }}
+                  </span>
+                </li>
+              }
+            </ul>
+          }
+        </div>
+      }
     </section>
 
     <!-- 2. Privacidad y consentimiento obligatorio -->

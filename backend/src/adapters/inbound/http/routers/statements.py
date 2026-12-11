@@ -1,3 +1,4 @@
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -19,6 +20,10 @@ from src.adapters.outbound.persistence.models.identity import (
 from src.adapters.outbound.persistence.models.transactions import (
     StatementImportModel,
     TransactionModel,
+)
+from src.adapters.outbound.persistence.reconciliation import (
+    enrich_transaction_from_pdf,
+    find_fuzzy_duplicate_transaction,
 )
 from src.domain.enums import TransactionType
 
@@ -101,6 +106,7 @@ def import_statement(
 
     imported_count = 0
     skipped_count = 0
+    matched_gmail_ids: set[uuid.UUID] = set()
 
     for item in payload.transactions:
         fp = _build_fingerprint(
@@ -113,6 +119,32 @@ def import_statement(
             reference_number=item.reference_number,
         )
         if fp in existing_hashes:
+            skipped_count += 1
+            continue
+
+        # Conciliación 1-a-1 con movimientos ya registrados por Gmail (±2 días, mismo monto)
+        gmail_match = find_fuzzy_duplicate_transaction(
+            db,
+            user_id=current_user.id,
+            amount=item.amount,
+            transaction_date=item.transaction_date,
+            transaction_type=item.transaction_type.value,
+            account_id=payload.account_id,
+            card_id=payload.card_id,
+            reference_number=item.reference_number,
+            sources=["gmail"],
+            exclude_ids=matched_gmail_ids,
+        )
+        if gmail_match is not None:
+            matched_gmail_ids.add(gmail_match.id)
+            enrich_transaction_from_pdf(
+                gmail_match,
+                import_id=statement.id,
+                pdf_description=item.description,
+                pdf_reference=item.reference_number,
+                account_id=payload.account_id,
+                card_id=payload.card_id,
+            )
             skipped_count += 1
             continue
 

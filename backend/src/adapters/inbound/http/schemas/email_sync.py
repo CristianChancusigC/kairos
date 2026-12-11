@@ -1,6 +1,7 @@
 import re
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -67,3 +68,27 @@ class EmailSyncConfigResponse(BaseModel):
     last_error: str | None
     has_refresh_token: bool
     google_configured: bool
+
+
+class TriggerEmailSyncRequest(BaseModel):
+    lookback_days: int | None = Field(default=None, ge=1, le=30)
+
+
+class SyncedTransactionItem(BaseModel):
+    transaction_date: str
+    description: str
+    amount: Decimal
+    transaction_type: str
+    method: str
+    target_name: str | None = None
+
+
+class TriggerEmailSyncResponse(BaseModel):
+    checked: int
+    imported: int
+    duplicates: int
+    ignored: int
+    errors: int
+    status: EmailSyncStatus
+    last_sync_at: datetime | None
+    items: list[SyncedTransactionItem]

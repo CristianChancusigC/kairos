@@ -50,6 +50,7 @@ describe('EmailSyncComponent', () => {
     updateEmailSyncSenders: ReturnType<typeof vi.fn>;
     connectGoogleGmail: ReturnType<typeof vi.fn>;
     disconnectGoogleGmail: ReturnType<typeof vi.fn>;
+    triggerEmailSync: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(async () => {
@@ -59,6 +60,7 @@ describe('EmailSyncComponent', () => {
       updateEmailSyncSenders: vi.fn(),
       connectGoogleGmail: vi.fn(),
       disconnectGoogleGmail: vi.fn(),
+      triggerEmailSync: vi.fn(),
     };
 
     await TestBed.configureTestingModule({
@@ -140,5 +142,29 @@ describe('EmailSyncComponent', () => {
     ]);
     expect(comp.config()?.sender_rules.length).toBe(1);
     expect(comp.newSenderEmail).toBe('');
+  });
+
+  it('permite sincronizar bajo demanda solo cuando está conectado y con remitentes', () => {
+    apiMock.getEmailSyncConfig.mockReturnValue(
+      of(
+        baseConfig({
+          status: 'connected',
+          terms_accepted: true,
+          terms_version: 'v1.0',
+          sender_rules: [
+            {
+              email: 'notificaciones@pichincha.com',
+              label: 'Pichincha',
+              account_id: 'a1',
+              card_id: null,
+            },
+          ],
+        }),
+      ),
+    );
+    const fixture = TestBed.createComponent(EmailSyncComponent);
+    const comp = fixture.componentInstance;
+
+    expect(comp.canSyncNow()).toBe(true);
   });
 });
