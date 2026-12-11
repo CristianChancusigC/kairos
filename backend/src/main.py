@@ -13,6 +13,7 @@ from src.adapters.inbound.http.routers.budgets import router as budgets_router
 from src.adapters.inbound.http.routers.cards import router as cards_router
 from src.adapters.inbound.http.routers.categories import router as categories_router
 from src.adapters.inbound.http.routers.dashboard import router as dashboard_router
+from src.adapters.inbound.http.routers.email_sync import router as email_sync_router
 from src.adapters.inbound.http.routers.goals import router as goals_router
 from src.adapters.inbound.http.routers.statements import router as statements_router
 from src.adapters.inbound.http.routers.transactions import router as transactions_router
@@ -63,3 +64,4 @@ app.include_router(budgets_router, prefix=settings.api_v1_prefix)
 app.include_router(ai_router, prefix=settings.api_v1_prefix)
 app.include_router(goals_router, prefix=settings.api_v1_prefix)
 app.include_router(dashboard_router, prefix=settings.api_v1_prefix)
+app.include_router(email_sync_router, prefix=settings.api_v1_prefix)

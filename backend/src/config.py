@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     db_wakeup_timeout_seconds: float = 20.0
     db_retry_interval_seconds: float = 1.5
 
+    # Google Gmail API (read-only email sync) & scheduled cron
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    email_token_encryption_key: str = ""
+    cron_secret: str = ""
+
     @property
     def entra_jwks_url(self) -> str:
         return (

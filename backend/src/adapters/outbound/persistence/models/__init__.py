@@ -1,4 +1,8 @@
 from src.adapters.outbound.persistence.models.ai_usage import AIUsageModel
+from src.adapters.outbound.persistence.models.email_sync import (
+    EmailSyncConfigModel,
+    ProcessedEmailMessageModel,
+)
 from src.adapters.outbound.persistence.models.identity import (
     BankModel,
     FinancialAccountModel,
@@ -23,10 +27,12 @@ __all__ = [
     "BankModel",
     "BudgetModel",
     "CategoryModel",
+    "EmailSyncConfigModel",
     "FinancialAccountModel",
     "FinancialGoalModel",
     "GoalContributionModel",
     "PaymentCardModel",
+    "ProcessedEmailMessageModel",
     "StatementImportModel",
     "TransactionAuditModel",
     "TransactionModel",
