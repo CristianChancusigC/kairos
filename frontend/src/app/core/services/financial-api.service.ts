@@ -15,6 +15,8 @@ import type {
   ChatHistoryItem,
   ChatResponse,
   DashboardSummary,
+  EmailSenderRule,
+  EmailSyncConfig,
   FinancialAccount,
   GoalContributionCreate,
   GoalCreate,
@@ -223,5 +225,30 @@ export class FinancialApiService {
       records_skipped: number;
       status: string;
     }>(`${this.apiUrl}/statements/import`, payload);
+  }
+
+  // Email Sync (Gmail)
+  getEmailSyncConfig(): Observable<EmailSyncConfig> {
+    return this.http.get<EmailSyncConfig>(`${this.apiUrl}/email-sync/config`);
+  }
+
+  acceptEmailSyncTerms(termsVersion: string): Observable<EmailSyncConfig> {
+    return this.http.post<EmailSyncConfig>(`${this.apiUrl}/email-sync/accept-terms`, {
+      terms_version: termsVersion,
+    });
+  }
+
+  updateEmailSyncSenders(senderRules: EmailSenderRule[]): Observable<EmailSyncConfig> {
+    return this.http.put<EmailSyncConfig>(`${this.apiUrl}/email-sync/senders`, {
+      sender_rules: senderRules,
+    });
+  }
+
+  connectGoogleGmail(code: string): Observable<EmailSyncConfig> {
+    return this.http.post<EmailSyncConfig>(`${this.apiUrl}/email-sync/oauth/connect`, { code });
+  }
+
+  disconnectGoogleGmail(): Observable<EmailSyncConfig> {
+    return this.http.post<EmailSyncConfig>(`${this.apiUrl}/email-sync/disconnect`, {});
   }
 }

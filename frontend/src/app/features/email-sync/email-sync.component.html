@@ -1,0 +1,339 @@
+<div class="flex flex-col gap-6">
+  @if (loading()) {
+    <app-skeleton [rows]="1" [height]="160" />
+    <app-skeleton [rows]="1" [height]="180" />
+  } @else if (config(); as cfg) {
+    <!-- 1. Estado de conexión y acciones principales -->
+    <section class="card flex flex-col gap-4">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <h2 class="text-base font-bold">Seguimiento de correo (Gmail)</h2>
+            <span
+              class="rounded-full border px-2.5 py-0.5 text-xs font-semibold"
+              [class]="statusBadge().css"
+            >
+              {{ statusBadge().label }}
+            </span>
+          </div>
+          <p class="mt-1 text-sm text-muted">
+            Detecta consumos desde correos bancarios autorizados sin esperar al estado de cuenta mensual.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="btn btn-primary"
+            [disabled]="!canConnect()"
+            (click)="connectGmail()"
+          >
+            @if (connecting()) {
+              Conectando...
+            } @else if (cfg.status === 'connected') {
+              Renovar permiso
+            } @else if (cfg.status === 'expired') {
+              Renovar Gmail
+            } @else {
+              Conectar Gmail
+            }
+          </button>
+
+          <button
+            type="button"
+            class="btn"
+            disabled
+            title="La lectura y extracción de movimientos se activará en la Fase 2"
+          >
+            Buscar movimientos ahora (Fase 2)
+          </button>
+
+          @if (cfg.status !== 'disconnected') {
+            <button
+              type="button"
+              class="btn btn-ghost text-loss"
+              [disabled]="disconnecting() || connecting()"
+              (click)="disconnectGmail()"
+            >
+              {{ disconnecting() ? 'Desconectando...' : 'Desconectar' }}
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (!cfg.google_configured) {
+        <div class="rounded-xl border border-caution/40 bg-caution/10 px-4 py-3 text-xs text-caution" role="alert">
+          El backend aún no tiene configuradas las variables de Google OAuth (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `EMAIL_TOKEN_ENCRYPTION_KEY`). Agrégalas en `.env` y reinicia la API.
+        </div>
+      }
+
+      @if (cfg.last_error) {
+        <div class="rounded-xl border border-loss/40 bg-loss/10 px-4 py-3 text-xs text-loss" role="alert">
+          <strong>Último aviso:</strong> {{ cfg.last_error }}
+        </div>
+      }
+
+      <dl class="grid grid-cols-1 gap-3 rounded-xl border border-line bg-canvas p-3.5 text-sm sm:grid-cols-3">
+        <div>
+          <dt class="text-xs text-muted">Cuenta Gmail vinculada</dt>
+          <dd class="mt-0.5 truncate font-medium">{{ cfg.google_email || 'Ninguna' }}</dd>
+        </div>
+        <div>
+          <dt class="text-xs text-muted">Última autorización</dt>
+          <dd class="money mt-0.5 font-medium">
+            @if (cfg.connected_at) {
+              {{ cfg.connected_at | date: 'dd/MM/yyyy HH:mm' }}
+            } @else {
+              —
+            }
+          </dd>
+        </div>
+        <div>
+          <dt class="text-xs text-muted">Última revisión de correos</dt>
+          <dd class="money mt-0.5 font-medium">
+            @if (cfg.last_sync_at) {
+              {{ cfg.last_sync_at | date: 'dd/MM/yyyy HH:mm' }}
+            } @else {
+              Sin revisiones aún
+            }
+          </dd>
+        </div>
+      </dl>
+
+      <p class="text-xs text-muted">
+        Nota: en modo de prueba de Google, la autorización dura aproximadamente <strong>7 días</strong>. Cuando expire, podrás renovarla en un clic o dejarla desconectada y seguir registrando movimientos manuales o por PDF sin interrupciones.
+      </p>
+    </section>
+
+    <!-- 2. Privacidad y consentimiento obligatorio -->
+    <section class="card flex flex-col gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="text-base font-bold">Privacidad y consentimiento</h3>
+          @if (hasValidTerms()) {
+            <span class="rounded-full bg-gain/15 px-2.5 py-0.5 text-xs font-semibold text-gain">
+              Aceptado ({{ cfg.terms_version }})
+            </span>
+          } @else {
+            <span class="rounded-full bg-caution/15 px-2.5 py-0.5 text-xs font-semibold text-caution">
+              Requerido antes de conectar
+            </span>
+          }
+        </div>
+        @if (hasValidTerms()) {
+          <button
+            type="button"
+            class="btn btn-ghost !py-1 text-xs text-muted"
+            (click)="showPrivacyDetails.set(!showPrivacyDetails())"
+          >
+            {{ showPrivacyDetails() ? 'Ocultar detalle' : 'Ver condiciones' }}
+          </button>
+        }
+      </div>
+
+      @if (hasValidTerms() && cfg.terms_accepted_at) {
+        <p class="text-xs text-muted">
+          Consentimiento registrado el <span class="money font-medium text-fg">{{ cfg.terms_accepted_at | date: 'dd/MM/yyyy HH:mm' }}</span>.
+        </p>
+      }
+
+      @if (!hasValidTerms() || showPrivacyDetails()) {
+        <ul class="space-y-2 rounded-xl border border-line bg-canvas p-4 text-sm text-muted">
+          <li>
+            <strong class="text-fg">Solo lectura (`gmail.readonly`):</strong> Kairos nunca envía, responde, modifica ni elimina correos de tu cuenta.
+          </li>
+          <li>
+            <strong class="text-fg">Filtro estricto por remitente:</strong> solo se consultan mensajes enviados por las direcciones exactas que configures abajo; el resto de tu bandeja se ignora por completo.
+          </li>
+          <li>
+            <strong class="text-fg">Mínima retención de datos:</strong> nunca guardamos el cuerpo completo de tus correos; solo fecha, monto, comercio anonimizado y el ID del mensaje para evitar duplicados.
+          </li>
+          <li>
+            <strong class="text-fg">Uso responsable de IA:</strong> si el formato de un correo varía, se envía únicamente el extracto sanitizado (sin cédula, nombre ni números completos) al proveedor de IA configurado.
+          </li>
+          <li>
+            <strong class="text-fg">Control y revocación inmediata:</strong> tu token se guarda cifrado (Fernet) y puedes revocarlo al instante con el botón <em>Desconectar</em>.
+          </li>
+        </ul>
+      }
+
+      @if (!hasValidTerms()) {
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <label class="flex cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              class="h-4 w-4 accent-[var(--color-primary)]"
+              [checked]="termsChecked()"
+              (change)="termsChecked.set($any($event.target).checked)"
+            />
+            <span>He leído y acepto estas condiciones de privacidad ({{ cfg.current_terms_version }}).</span>
+          </label>
+          <button
+            type="button"
+            class="btn btn-primary"
+            [disabled]="!termsChecked() || acceptingTerms()"
+            (click)="acceptTerms()"
+          >
+            {{ acceptingTerms() ? 'Guardando...' : 'Aceptar condiciones' }}
+          </button>
+        </div>
+      }
+    </section>
+
+    <!-- 3. Remitentes autorizados y cuenta/tarjeta destino -->
+    <section class="card flex flex-col gap-4">
+      <div>
+        <h3 class="text-base font-bold">
+          Remitentes monitoreados
+          <span class="money ml-2 inline-flex min-w-6 items-center justify-center rounded-full bg-line px-2 py-0.5 align-middle text-xs font-semibold text-muted">
+            {{ cfg.sender_rules.length }}
+          </span>
+        </h3>
+        <p class="mt-0.5 text-sm text-muted">
+          Agrega las direcciones exactas desde donde tu banco envía notificaciones de consumos y, si deseas, la cuenta o tarjeta destino por defecto.
+        </p>
+      </div>
+
+      <form class="grid grid-cols-1 gap-3 rounded-xl border border-line bg-canvas p-3.5 md:grid-cols-12 md:items-end" (ngSubmit)="addSender()">
+        <div class="md:col-span-4">
+          <label class="field-label" for="sender-email">Correo del remitente</label>
+          <input
+            id="sender-email"
+            name="newSenderEmail"
+            type="email"
+            class="field"
+            placeholder="Ej: notificaciones@pichincha.com"
+            [(ngModel)]="newSenderEmail"
+            [disabled]="savingSenders()"
+            required
+          />
+        </div>
+        <div class="md:col-span-2">
+          <label class="field-label" for="sender-label">Alias (opcional)</label>
+          <input
+            id="sender-label"
+            name="newSenderLabel"
+            type="text"
+            class="field"
+            maxlength="80"
+            placeholder="Ej: Pichincha"
+            [(ngModel)]="newSenderLabel"
+            [disabled]="savingSenders()"
+          />
+        </div>
+        <div class="md:col-span-2">
+          <label class="field-label" for="sender-bank-filter">Banco</label>
+          <select
+            id="sender-bank-filter"
+            name="selectedBankId"
+            class="field"
+            [ngModel]="selectedBankId()"
+            (ngModelChange)="onBankFilterChange($event)"
+            [disabled]="savingSenders()"
+          >
+            <option value="">Todos</option>
+            @for (bank of store.banks(); track bank.id) {
+              <option [value]="bank.id">{{ bank.name }}</option>
+            }
+          </select>
+        </div>
+        <div class="md:col-span-4">
+          <label class="field-label" for="sender-target">Cuenta / tarjeta destino (opcional)</label>
+          <div class="flex gap-2">
+            <select
+              id="sender-target"
+              name="newSenderTarget"
+              class="field"
+              [(ngModel)]="newSenderTarget"
+              [disabled]="savingSenders()"
+            >
+              <option value="">Sin asignar (detectar luego)</option>
+              @if (filteredAccounts().length > 0) {
+                <optgroup label="Cuentas">
+                  @for (acc of filteredAccounts(); track acc.id) {
+                    <option [value]="'account:' + acc.id">{{ accountLabel(acc) }}</option>
+                  }
+                </optgroup>
+              }
+              @if (filteredCards().length > 0) {
+                <optgroup label="Tarjetas">
+                  @for (card of filteredCards(); track card.id) {
+                    <option [value]="'card:' + card.id">{{ cardLabel(card) }}</option>
+                  }
+                </optgroup>
+              }
+            </select>
+            <button type="submit" class="btn btn-primary shrink-0" [disabled]="savingSenders() || !newSenderEmail.trim()">
+              + Agregar
+            </button>
+          </div>
+        </div>
+      </form>
+
+      @if (cfg.sender_rules.length === 0) {
+        <app-empty-state
+          title="Sin remitentes configurados"
+          description="Agrega al menos un correo bancario (ej. servicios@ o notificaciones@) para limitar exactamente qué mensajes se consultarán."
+        />
+      } @else {
+        <div class="overflow-x-auto rounded-xl border border-line">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="border-b border-line text-left text-xs uppercase tracking-wide text-muted">
+                <th class="px-3 py-2.5">Remitente</th>
+                <th class="px-3 py-2.5">Alias</th>
+                <th class="px-3 py-2.5">Cuenta / tarjeta destino</th>
+                <th class="px-3 py-2.5 text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (rule of cfg.sender_rules; track rule.email) {
+                <tr class="border-b border-line/60 last:border-0">
+                  <td class="px-3 py-2.5 font-medium">{{ rule.email }}</td>
+                  <td class="px-3 py-2.5 text-muted">{{ rule.label || '—' }}</td>
+                  <td class="px-3 py-2.5">
+                    <select
+                      class="field !w-auto max-w-[280px] !py-1 text-xs"
+                      [attr.aria-label]="'Destino para ' + rule.email"
+                      [ngModel]="ruleTargetValue(rule)"
+                      (ngModelChange)="updateRuleTarget(rule.email, $event)"
+                      [disabled]="savingSenders()"
+                    >
+                      <option value="">Sin asignar (detectar luego)</option>
+                      @if (store.accounts().length > 0) {
+                        <optgroup label="Cuentas">
+                          @for (acc of store.accounts(); track acc.id) {
+                            <option [value]="'account:' + acc.id">{{ accountLabel(acc) }}</option>
+                          }
+                        </optgroup>
+                      }
+                      @if (store.cards().length > 0) {
+                        <optgroup label="Tarjetas">
+                          @for (card of store.cards(); track card.id) {
+                            <option [value]="'card:' + card.id">{{ cardLabel(card) }}</option>
+                          }
+                        </optgroup>
+                      }
+                    </select>
+                  </td>
+                  <td class="px-3 py-2.5 text-right">
+                    <button
+                      type="button"
+                      class="btn btn-ghost !p-1.5 text-loss"
+                      title="Eliminar remitente"
+                      [attr.aria-label]="'Eliminar ' + rule.email"
+                      [disabled]="savingSenders()"
+                      (click)="removeSender(rule.email)"
+                    >
+                      <app-icon name="trash" />
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+  }
+</div>

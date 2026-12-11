@@ -231,3 +231,27 @@ export interface ChatResponse {
   remaining_today?: number | null;
   daily_limit?: number | null;
 }
+
+export type EmailSyncStatus = 'disconnected' | 'connected' | 'expired';
+
+export interface EmailSenderRule {
+  email: string;
+  label: string | null;
+  account_id: string | null;
+  card_id: string | null;
+}
+
+export interface EmailSyncConfig {
+  status: EmailSyncStatus;
+  google_email: string | null;
+  terms_accepted: boolean;
+  terms_version: string | null;
+  terms_accepted_at: string | null;
+  current_terms_version: string;
+  sender_rules: EmailSenderRule[];
+  connected_at: string | null;
+  last_sync_at: string | null;
+  last_error: string | null;
+  has_refresh_token: boolean;
+  google_configured: boolean;
+}

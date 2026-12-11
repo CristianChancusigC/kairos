@@ -39,6 +39,10 @@ export const routes: Routes = [
         loadComponent: () => import('./features/import/pdf-import.component').then((m) => m.PdfImportComponent),
       },
       {
+        path: 'correo',
+        loadComponent: () => import('./features/email-sync/email-sync.component').then((m) => m.EmailSyncComponent),
+      },
+      {
         path: 'asistente',
         loadComponent: () => import('./features/assistant/assistant.component').then((m) => m.AssistantComponent),
       },

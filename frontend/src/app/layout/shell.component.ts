@@ -72,6 +72,7 @@ export class ShellComponent {
     { path: '/presupuestos', label: 'Presupuestos', icon: 'M12 3v9h9A9 9 0 1112 3z' },
     { path: '/metas', label: 'Metas', icon: 'M12 21a9 9 0 100-18 9 9 0 000 18zm0-5a4 4 0 100-8 4 4 0 000 8zm0-3a1 1 0 100-2 1 1 0 000 2z' },
     { path: '/importar', label: 'Importar PDF', icon: 'M12 16V4m0 0l-4 4m4-4l4 4M4 16v4h16v-4' },
+    { path: '/correo', label: 'Correo (Gmail)', icon: 'M4 6h16a2 2 0 012 2v8a2 2 0 01-2 2H4a2 2 0 01-2-2V8a2 2 0 012-2zm0 0l8 6 8-6' },
     { path: '/asistente', label: 'Asistente IA', icon: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7z', ai: true },
   ];
 

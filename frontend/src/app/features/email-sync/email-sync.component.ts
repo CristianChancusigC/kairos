@@ -1,0 +1,281 @@
+import { DatePipe } from '@angular/common';
+import { Component, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { firstValueFrom } from 'rxjs';
+import type {
+  EmailSenderRule,
+  EmailSyncConfig,
+  FinancialAccount,
+  PaymentCard,
+} from '../../core/models/financial.models';
+import { FinancialApiService } from '../../core/services/financial-api.service';
+import { GoogleIdentityService } from '../../core/services/google-identity.service';
+import { FinanceStore } from '../../core/state/finance.store';
+import { ConfirmService } from '../../core/ui/confirm.service';
+import { ToastService } from '../../core/ui/toast.service';
+import { errorDetail } from '../../core/utils/format';
+import { EmptyStateComponent } from '../../shared/components/empty-state/empty-state.component';
+import { IconComponent } from '../../shared/components/icon/icon.component';
+import { SkeletonComponent } from '../../shared/components/skeleton/skeleton.component';
+
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+@Component({
+  selector: 'app-email-sync',
+  imports: [FormsModule, DatePipe, EmptyStateComponent, IconComponent, SkeletonComponent],
+  templateUrl: './email-sync.component.html',
+})
+export class EmailSyncComponent {
+  private readonly api = inject(FinancialApiService);
+  private readonly googleIdentity = inject(GoogleIdentityService);
+  private readonly confirmService = inject(ConfirmService);
+  private readonly toast = inject(ToastService);
+  protected readonly store = inject(FinanceStore);
+
+  readonly loading = signal(true);
+  readonly config = signal<EmailSyncConfig | null>(null);
+  readonly acceptingTerms = signal(false);
+  readonly connecting = signal(false);
+  readonly disconnecting = signal(false);
+  readonly savingSenders = signal(false);
+
+  readonly termsChecked = signal(false);
+  readonly showPrivacyDetails = signal(false);
+
+  // Formulario de nuevo remitente
+  newSenderEmail = '';
+  newSenderLabel = '';
+  readonly selectedBankId = signal('');
+  newSenderTarget = '';
+
+  readonly bankNames = computed(() => new Map(this.store.banks().map((b) => [b.id, b.name])));
+
+  readonly filteredAccounts = computed(() => {
+    const bankId = this.selectedBankId();
+    const list = this.store.accounts();
+    return bankId ? list.filter((a) => a.bank_id === bankId) : list;
+  });
+
+  readonly filteredCards = computed(() => {
+    const bankId = this.selectedBankId();
+    const list = this.store.cards();
+    return bankId ? list.filter((c) => c.bank_id === bankId) : list;
+  });
+
+  readonly hasValidTerms = computed(() => {
+    const cfg = this.config();
+    return Boolean(cfg && cfg.terms_accepted && cfg.terms_version === cfg.current_terms_version);
+  });
+
+  readonly canConnect = computed(() => {
+    const cfg = this.config();
+    return Boolean(
+      cfg &&
+        cfg.google_configured &&
+        this.hasValidTerms() &&
+        !this.connecting() &&
+        !this.disconnecting(),
+    );
+  });
+
+  readonly statusBadge = computed(() => {
+    const status = this.config()?.status ?? 'disconnected';
+    if (status === 'connected') {
+      return { label: 'Conectado', css: 'bg-gain/15 text-gain border-gain/30' };
+    }
+    if (status === 'expired') {
+      return { label: 'Expirado — Renovar', css: 'bg-caution/15 text-caution border-caution/30' };
+    }
+    return { label: 'Sin conectar', css: 'bg-line text-muted border-line' };
+  });
+
+  constructor() {
+    this.store.ensureLoaded();
+    this.loadConfig();
+  }
+
+  loadConfig(): void {
+    this.loading.set(true);
+    this.api.getEmailSyncConfig().subscribe({
+      next: (cfg) => {
+        this.config.set(cfg);
+        this.loading.set(false);
+      },
+      error: (err) => {
+        this.loading.set(false);
+        this.toast.error(errorDetail(err, 'No se pudo cargar la configuración de correo'));
+      },
+    });
+  }
+
+  accountLabel(acc: FinancialAccount): string {
+    const bank = this.bankNames().get(acc.bank_id);
+    return bank ? `${bank} · ${acc.name} (${acc.masked_number})` : `${acc.name} (${acc.masked_number})`;
+  }
+
+  cardLabel(card: PaymentCard): string {
+    const bank = this.bankNames().get(card.bank_id);
+    return bank ? `${bank} · ${card.name} (${card.masked_number})` : `${card.name} (${card.masked_number})`;
+  }
+
+  ruleTargetValue(rule: EmailSenderRule): string {
+    if (rule.account_id) return `account:${rule.account_id}`;
+    if (rule.card_id) return `card:${rule.card_id}`;
+    return '';
+  }
+
+  onBankFilterChange(bankId: string): void {
+    this.selectedBankId.set(bankId);
+    if (!this.newSenderTarget || !bankId) return;
+
+    const [kind, id] = this.newSenderTarget.split(':');
+    const visible =
+      kind === 'account'
+        ? this.filteredAccounts().some((a) => a.id === id)
+        : this.filteredCards().some((c) => c.id === id);
+    if (!visible) {
+      this.newSenderTarget = '';
+    }
+  }
+
+  acceptTerms(): void {
+    const cfg = this.config();
+    if (!cfg || !this.termsChecked() || this.acceptingTerms()) return;
+
+    this.acceptingTerms.set(true);
+    this.api.acceptEmailSyncTerms(cfg.current_terms_version).subscribe({
+      next: (updated) => {
+        this.config.set(updated);
+        this.acceptingTerms.set(false);
+        this.toast.success('Condiciones de privacidad aceptadas');
+      },
+      error: (err) => {
+        this.acceptingTerms.set(false);
+        this.toast.error(errorDetail(err, 'No se pudieron guardar las condiciones'));
+      },
+    });
+  }
+
+  async connectGmail(): Promise<void> {
+    if (!this.canConnect()) return;
+
+    this.connecting.set(true);
+    try {
+      const code = await this.googleIdentity.requestGmailAuthCode();
+      const updated = await firstValueFrom(this.api.connectGoogleGmail(code));
+      this.config.set(updated);
+      this.toast.success(
+        updated.google_email
+          ? `Gmail conectado (${updated.google_email})`
+          : 'Gmail conectado correctamente',
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : errorDetail(err, 'No se pudo conectar Gmail');
+      this.toast.error(msg);
+    } finally {
+      this.connecting.set(false);
+    }
+  }
+
+  async disconnectGmail(): Promise<void> {
+    const ok = await this.confirmService.confirm({
+      title: 'Desconectar Gmail',
+      message:
+        'Se revocará el acceso en Google y se eliminará el token cifrado de Kairos. ' +
+        'Tus movimientos ya importados y tus remitentes configurados se conservarán.',
+      confirmLabel: 'Desconectar',
+      destructive: true,
+    });
+    if (!ok) return;
+
+    this.disconnecting.set(true);
+    this.api.disconnectGoogleGmail().subscribe({
+      next: (updated) => {
+        this.config.set(updated);
+        this.disconnecting.set(false);
+        this.toast.success('Gmail desconectado y permiso revocado');
+      },
+      error: (err) => {
+        this.disconnecting.set(false);
+        this.toast.error(errorDetail(err, 'No se pudo desconectar Gmail'));
+      },
+    });
+  }
+
+  addSender(): void {
+    const cfg = this.config();
+    if (!cfg || this.savingSenders()) return;
+
+    const email = this.newSenderEmail.trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) {
+      this.toast.error('Ingresa un correo electrónico válido (ej. notificaciones@banco.com).');
+      return;
+    }
+
+    if (cfg.sender_rules.some((r) => r.email === email)) {
+      this.toast.error('Ese remitente ya está en tu lista.');
+      return;
+    }
+
+    const [kind, id] = this.newSenderTarget ? this.newSenderTarget.split(':') : ['', ''];
+    const nextRule: EmailSenderRule = {
+      email,
+      label: this.newSenderLabel.trim() || null,
+      account_id: kind === 'account' && id ? id : null,
+      card_id: kind === 'card' && id ? id : null,
+    };
+
+    this.persistSenders([...cfg.sender_rules, nextRule], 'Remitente agregado', () => {
+      this.newSenderEmail = '';
+      this.newSenderLabel = '';
+      this.newSenderTarget = '';
+    });
+  }
+
+  updateRuleTarget(email: string, targetValue: string): void {
+    const cfg = this.config();
+    if (!cfg || this.savingSenders()) return;
+
+    const [kind, id] = targetValue ? targetValue.split(':') : ['', ''];
+    const nextRules = cfg.sender_rules.map((rule) =>
+      rule.email === email
+        ? {
+            ...rule,
+            account_id: kind === 'account' && id ? id : null,
+            card_id: kind === 'card' && id ? id : null,
+          }
+        : rule,
+    );
+
+    this.persistSenders(nextRules, 'Destino actualizado');
+  }
+
+  removeSender(email: string): void {
+    const cfg = this.config();
+    if (!cfg || this.savingSenders()) return;
+
+    const nextRules = cfg.sender_rules.filter((r) => r.email !== email);
+    this.persistSenders(nextRules, 'Remitente eliminado');
+  }
+
+  private persistSenders(
+    rules: EmailSenderRule[],
+    successMsg: string,
+    onSuccess?: () => void,
+  ): void {
+    this.savingSenders.set(true);
+    this.api.updateEmailSyncSenders(rules).subscribe({
+      next: (updated) => {
+        this.config.set(updated);
+        this.savingSenders.set(false);
+        onSuccess?.();
+        this.toast.success(successMsg);
+      },
+      error: (err) => {
+        this.savingSenders.set(false);
+        this.toast.error(errorDetail(err, 'No se pudieron guardar los remitentes'));
+      },
+    });
+  }
+}

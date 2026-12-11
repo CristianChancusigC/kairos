@@ -1,6 +1,7 @@
 export const environment = {
   production: false,
   apiUrl: 'http://localhost:8000',
+  googleClientId: '397447610525-j0qmtvhoald7pknjtmsinsg70805aptl.apps.googleusercontent.com',
   entra: {
     clientId: 'e1729772-ca92-4995-8dca-42ec2bf84217',
     authority: 'https://kairosfinanza.ciamlogin.com/3f746aec-db6f-45e0-b0af-649b5823de88',
