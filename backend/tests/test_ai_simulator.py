@@ -1,12 +1,19 @@
+from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
 
+import pytest
+from fastapi import HTTPException
+
 from src.adapters.inbound.http.routers.ai import (
+    AutoCategorizeRequest,
     StatementAIParseRequest,
     _evaluate_purchase_risk,
     _months_diff,
+    auto_categorize_transactions,
     parse_statement_with_ai,
 )
+from src.adapters.outbound.ai.provider_adapter import OpenAICompatibleAIAdapter
 
 
 def test_months_diff_across_years():
@@ -127,3 +134,43 @@ def test_parse_statement_with_ai_filters_invalid_rows_and_infers_period():
     assert res.transactions[0].transaction_type == "expense"
     assert res.transactions[1].transaction_type == "income"
     assert res.transactions[1].amount == Decimal("1200.00")
+
+
+def test_categorize_batch_chunks_and_maps_short_indices_safely():
+    calls = []
+
+    class _FakeCompletions:
+        def create(self, **kwargs):
+            calls.append(kwargs)
+            content = '{"assignments": {"0": "Alimentación", "1": "transporte"}}'
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content=content))]
+            )
+
+    fake_client = SimpleNamespace(chat=SimpleNamespace(completions=_FakeCompletions()))
+    adapter = OpenAICompatibleAIAdapter(client=fake_client, model="gpt-4.1-mini")
+
+    # 27 elementos -> 2 sub-lotes (25 + 2)
+    txs = [{"id": f"uuid-{i}", "description": f"Compra {i}"} for i in range(27)]
+    out = adapter.categorize_batch(txs, ["Alimentación", "Transporte"])
+
+    assert len(calls) == 2
+    assert calls[0]["max_tokens"] == 1500
+    assert out["uuid-0"] == "Alimentación"
+    assert out["uuid-1"] == "Transporte"
+    assert out["uuid-25"] == "Alimentación"
+    assert out["uuid-26"] == "Transporte"
+
+
+def test_auto_categorize_rejects_inverted_date_range():
+    with pytest.raises(HTTPException) as exc:
+        auto_categorize_transactions(
+            current_user=SimpleNamespace(id="u1"),
+            db=SimpleNamespace(),
+            ai_provider=SimpleNamespace(),
+            payload=AutoCategorizeRequest(
+                start_date=date(2026, 12, 20),
+                end_date=date(2026, 12, 1),
+            ),
+        )
+    assert exc.value.status_code == 400

@@ -203,6 +203,7 @@ export interface AutoCategorizeResponse {
   processed: number;
   categorized: number;
   uncategorized: number;
+  remaining_uncategorized?: number;
 }
 
 export interface PurchaseSimulationRequest {

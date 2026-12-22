@@ -198,14 +198,80 @@
         <span class="rounded-full bg-assistant/15 px-2 py-0.5 text-[11px] font-bold text-assistant">IA</span>
         Auto-categorización
       </h2>
-      <p class="mt-1 text-sm text-muted">Clasifica automáticamente tus movimientos sin categoría.</p>
-      <button type="button" class="btn btn-ai mt-4" (click)="runAutoCategorize()" [disabled]="categorizing()">
+      <p class="mt-1 text-sm text-muted">Elige qué rango de fechas deseas clasificar automáticamente.</p>
+
+      <div class="mt-3 grid grid-cols-2 gap-1.5 rounded-xl border border-line bg-canvas p-1 sm:grid-cols-4" role="radiogroup" aria-label="Rango para auto-categorizar">
+        <button
+          type="button"
+          role="radio"
+          class="rounded-lg px-2 py-1.5 text-xs font-semibold transition"
+          [class]="catRangeMode() === '1m' ? 'bg-surface text-fg shadow-xs' : 'text-muted hover:text-fg'"
+          [attr.aria-checked]="catRangeMode() === '1m'"
+          (click)="setCatRangeMode('1m')"
+        >
+          Último mes
+        </button>
+        <button
+          type="button"
+          role="radio"
+          class="rounded-lg px-2 py-1.5 text-xs font-semibold transition"
+          [class]="catRangeMode() === '3m' ? 'bg-surface text-fg shadow-xs' : 'text-muted hover:text-fg'"
+          [attr.aria-checked]="catRangeMode() === '3m'"
+          (click)="setCatRangeMode('3m')"
+        >
+          Últimos 3 meses
+        </button>
+        <button
+          type="button"
+          role="radio"
+          class="rounded-lg px-2 py-1.5 text-xs font-semibold transition"
+          [class]="catRangeMode() === 'custom' ? 'bg-surface text-fg shadow-xs' : 'text-muted hover:text-fg'"
+          [attr.aria-checked]="catRangeMode() === 'custom'"
+          (click)="setCatRangeMode('custom')"
+        >
+          Fechas
+        </button>
+        <button
+          type="button"
+          role="radio"
+          class="rounded-lg px-2 py-1.5 text-xs font-semibold transition"
+          [class]="catRangeMode() === 'all' ? 'bg-surface text-fg shadow-xs' : 'text-muted hover:text-fg'"
+          [attr.aria-checked]="catRangeMode() === 'all'"
+          (click)="setCatRangeMode('all')"
+        >
+          Todo
+        </button>
+      </div>
+
+      @if (catRangeMode() === 'custom') {
+        <div class="mt-3 grid grid-cols-2 gap-2">
+          <div>
+            <label class="field-label" for="cat-start">Desde</label>
+            <input id="cat-start" type="date" class="field" [(ngModel)]="catStartDate" name="catStartDate" [disabled]="categorizing()" />
+          </div>
+          <div>
+            <label class="field-label" for="cat-end">Hasta</label>
+            <input id="cat-end" type="date" class="field" [(ngModel)]="catEndDate" name="catEndDate" [disabled]="categorizing()" />
+          </div>
+        </div>
+      }
+
+      <p class="mt-2.5 text-xs text-muted">{{ catScopeSummary() }}</p>
+
+      <button type="button" class="btn btn-ai mt-3 w-full" (click)="runAutoCategorize()" [disabled]="categorizing()">
         {{ categorizing() ? 'Clasificando...' : 'Auto-categorizar movimientos' }}
       </button>
       @if (catResult(); as res) {
-        <p class="money mt-3 rounded-xl bg-assistant/10 p-3 text-sm">
-          Procesados: <strong>{{ res.processed }}</strong> · Categorizados: <strong>{{ res.categorized }}</strong> · Sin categoría: <strong>{{ res.uncategorized }}</strong>
-        </p>
+        <div class="money mt-3 rounded-xl bg-assistant/10 p-3 text-sm">
+          <p>
+            Procesados: <strong>{{ res.processed }}</strong> · Categorizados: <strong>{{ res.categorized }}</strong> · Sin categoría: <strong>{{ res.uncategorized }}</strong>
+          </p>
+          @if ((res.remaining_uncategorized ?? 0) > 0) {
+            <p class="mt-1 text-xs text-muted">
+              Quedan <strong>{{ res.remaining_uncategorized }}</strong> movimientos sin categoría en este rango; vuelve a ejecutar para continuar.
+            </p>
+          }
+        </div>
       }
     </section>
   </div>

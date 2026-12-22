@@ -1,4 +1,5 @@
 import json
+import logging
 from collections.abc import Callable
 from datetime import date
 from typing import Any, ClassVar
@@ -15,8 +16,11 @@ from src.adapters.outbound.ai.prompts import (
 from src.config import settings
 from src.ports.ai_provider import AIProviderPort
 
+logger = logging.getLogger(__name__)
+
 MAX_HISTORY_MESSAGES = 6
 MAX_HISTORY_CHARS = 400
+CATEGORIZE_CHUNK_SIZE = 25
 
 
 class OpenAICompatibleAIAdapter:
@@ -32,31 +36,58 @@ class OpenAICompatibleAIAdapter:
         if not transactions or not categories:
             return {}
 
-        system_prompt = CATEGORIZE_SYSTEM_PROMPT
-        user_payload = {
-            "allowed_categories": categories,
-            "transactions": transactions,
-        }
+        allowed_by_lower = {c.strip().lower(): c for c in categories}
+        results: dict[str, str | None] = {}
 
-        response = self._client.chat.completions.create(
-            model=self._model,
-            temperature=0,
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
-            ],
-            max_tokens=settings.ai_max_output_tokens,
-        )
+        # Dividir en sub-lotes pequeños con índices cortos ("0", "1", ...)
+        # para ahorrar tokens y evitar que el JSON se trunque por max_tokens.
+        for start in range(0, len(transactions), CATEGORIZE_CHUNK_SIZE):
+            chunk = transactions[start : start + CATEGORIZE_CHUNK_SIZE]
+            index_to_id = {str(idx): tx["id"] for idx, tx in enumerate(chunk)}
+            compact_txs = [
+                {
+                    "id": str(idx),
+                    "description": str(tx.get("description", ""))[:120],
+                }
+                for idx, tx in enumerate(chunk)
+            ]
+            user_payload = {
+                "allowed_categories": categories,
+                "transactions": compact_txs,
+            }
 
-        raw = response.choices[0].message.content or "{}"
-        parsed = json.loads(raw)
-        assignments = parsed.get("assignments", {})
-        allowed_set = set(categories)
-        return {
-            tx_id: (cat if cat in allowed_set else None)
-            for tx_id, cat in assignments.items()
-        }
+            response = self._client.chat.completions.create(
+                model=self._model,
+                temperature=0,
+                response_format={"type": "json_object"},
+                messages=[
+                    {"role": "system", "content": CATEGORIZE_SYSTEM_PROMPT},
+                    {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+                ],
+                max_tokens=1500,
+            )
+
+            raw = response.choices[0].message.content or "{}"
+            try:
+                parsed = json.loads(raw)
+            except json.JSONDecodeError:
+                logger.warning("Respuesta JSON truncada o inválida en categorize_batch.")
+                continue
+
+            assignments = parsed.get("assignments") if isinstance(parsed, dict) else None
+            if not isinstance(assignments, dict):
+                continue
+
+            for short_key, cat in assignments.items():
+                real_id = index_to_id.get(str(short_key))
+                if not real_id:
+                    continue
+                if isinstance(cat, str):
+                    results[real_id] = allowed_by_lower.get(cat.strip().lower())
+                else:
+                    results[real_id] = None
+
+        return results
 
     def advise_purchase(self, simulation_context: dict[str, Any]) -> str:
         system_prompt = ADVISE_PURCHASE_SYSTEM_PROMPT
