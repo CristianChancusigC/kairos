@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     CHAR,
+    Boolean,
     Date,
     DateTime,
     ForeignKey,
@@ -14,6 +15,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -165,6 +167,9 @@ class TransactionModel(Base):
     )
     transaction_type: Mapped[str] = mapped_column(String(30), nullable=False)
     source: Mapped[str] = mapped_column(String(20), nullable=False)
+    affects_balance: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true"), nullable=False
+    )
     installment_current: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     installment_total: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     fingerprint_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)

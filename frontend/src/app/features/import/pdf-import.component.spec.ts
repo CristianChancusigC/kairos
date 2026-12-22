@@ -170,6 +170,7 @@ describe('PdfImportComponent', () => {
 
     expect(importStatementMock).toHaveBeenCalledTimes(3);
     expect(importStatementMock.mock.calls[0][0].account_id).toBe('a1');
+    expect(importStatementMock.mock.calls[0][0].balance_impact_mode).toBe('auto');
     expect(importStatementMock.mock.calls[2][0].card_id).toBe('c1');
     expect(comp.items().map((i) => i.status)).toEqual(['imported', 'duplicate', 'imported']);
     // Una sola recarga global al finalizar el lote

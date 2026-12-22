@@ -1,10 +1,11 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
     CHAR,
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     Numeric,
@@ -84,6 +85,7 @@ class FinancialAccountModel(Base):
     current_balance: Mapped[Decimal] = mapped_column(
         Numeric(14, 2), default=Decimal("0.00"), server_default="0.00", nullable=False
     )
+    balance_as_of_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=text("true"), nullable=False
     )

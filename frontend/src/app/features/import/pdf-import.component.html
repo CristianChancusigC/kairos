@@ -167,6 +167,25 @@
         </div>
       </div>
 
+      <!-- Control de impacto sobre el saldo actual de las cuentas -->
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-canvas/60 px-3.5 py-2.5 text-xs">
+        <div class="min-w-0 flex-1">
+          <span class="font-semibold text-fg">Saldo de cuentas:</span>
+          <span class="ml-1.5 text-muted">{{ balanceImpactHint() }}</span>
+        </div>
+        <select
+          class="field !w-auto !py-1.5 text-xs"
+          aria-label="Impacto en el saldo de cuentas"
+          [ngModel]="balanceImpactMode()"
+          (ngModelChange)="balanceImpactMode.set($event)"
+          [disabled]="busy()"
+        >
+          <option value="auto">Automático (según fecha de saldo)</option>
+          <option value="none">No modificar saldos (solo historial)</option>
+          <option value="all">Aplicar todo al saldo actual</option>
+        </select>
+      </div>
+
       @if (stats().readyFiles > 0 && stats().missingTargetFiles > 0) {
         <p class="text-xs text-caution">
           Selecciona un destino del lote (o asigna un destino individual a cada archivo pendiente) para habilitar la importación.
@@ -235,7 +254,7 @@
                   }
                   @case ('imported') {
                     <span class="money rounded-full bg-gain/15 px-2.5 py-0.5 text-[11px] font-semibold text-gain">
-                      Importado (+{{ item.result?.imported ?? 0 }}@if ((item.result?.skipped ?? 0) > 0) { , {{ item.result?.skipped }} dup. })
+                      Importado (+{{ item.result?.imported ?? 0 }}@if ((item.result?.historical ?? 0) > 0 && (item.result?.balanceUpdated ?? 0) === 0) { , historial }@else if ((item.result?.historical ?? 0) > 0) { , {{ item.result?.historical }} hist. }@if ((item.result?.skipped ?? 0) > 0) { , {{ item.result?.skipped }} dup. })
                     </span>
                   }
                   @case ('duplicate') {

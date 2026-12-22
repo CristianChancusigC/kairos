@@ -99,6 +99,7 @@ export class TransactionsComponent {
   txDate = new Date().toISOString().slice(0, 10);
   txDesc = '';
   txAmount = 0;
+  txAffectsBalance = true;
 
   readonly modalAccounts = computed(() => {
     if (this.txOriginKind() === 'card') return [];
@@ -191,11 +192,13 @@ export class TransactionsComponent {
         description: this.txDesc,
         amount: Number(this.txAmount),
         currency: 'USD',
+        affects_balance: kind === 'account' ? this.txAffectsBalance : false,
       })
       .subscribe({
         next: () => {
           this.txDesc = '';
           this.txAmount = 0;
+          this.txAffectsBalance = true;
           this.saving.set(false);
           this.dialogOpen.set(false);
           this.toast.success('Movimiento registrado');

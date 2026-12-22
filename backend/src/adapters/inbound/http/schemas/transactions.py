@@ -41,6 +41,7 @@ class TransactionCreate(BaseModel):
     amount: Decimal = Field(..., gt=Decimal("0.00"))
     currency: str = Field(default="USD", min_length=3, max_length=3)
     transaction_type: Literal["income", "expense"]
+    affects_balance: bool = True
     notes: str | None = None
 
     @model_validator(mode="after")
@@ -65,6 +66,7 @@ class TransactionResponse(BaseModel):
     currency: str
     transaction_type: str
     source: str
+    affects_balance: bool = True
     fingerprint_hash: str
     notes: str | None
     created_at: datetime

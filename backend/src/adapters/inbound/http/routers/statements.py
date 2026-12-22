@@ -11,6 +11,7 @@ from src.adapters.inbound.http.schemas.statements import (
     StatementImportCreate,
     StatementImportResponse,
 )
+from src.adapters.outbound.persistence.balance import should_affect_balance
 from src.adapters.outbound.persistence.db import get_db
 from src.adapters.outbound.persistence.models.identity import (
     FinancialAccountModel,
@@ -106,6 +107,8 @@ def import_statement(
 
     imported_count = 0
     skipped_count = 0
+    balance_updated_count = 0
+    historical_count = 0
     matched_gmail_ids: set[uuid.UUID] = set()
 
     for item in payload.transactions:
@@ -156,6 +159,15 @@ def import_statement(
             continue
 
         existing_hashes.add(fp)
+        affects = (
+            should_affect_balance(
+                mode=payload.balance_impact_mode,
+                tx_date=item.transaction_date,
+                balance_as_of_date=getattr(account, "balance_as_of_date", None),
+            )
+            if account is not None
+            else False
+        )
         tx = TransactionModel(
             user_id=current_user.id,
             account_id=payload.account_id,
@@ -168,17 +180,22 @@ def import_statement(
             currency="USD",
             transaction_type=item.transaction_type,
             source="pdf_import",
+            affects_balance=affects,
             installment_current=item.installment_current,
             installment_total=item.installment_total,
             fingerprint_hash=fp,
         )
         db.add(tx)
 
-        if account:
-            if item.transaction_type == TransactionType.INCOME.value:
-                account.current_balance += item.amount
+        if account is not None:
+            if affects:
+                if item.transaction_type == TransactionType.INCOME.value:
+                    account.current_balance += item.amount
+                else:
+                    account.current_balance -= item.amount
+                balance_updated_count += 1
             else:
-                account.current_balance -= item.amount
+                historical_count += 1
 
         imported_count += 1
 
@@ -193,6 +210,8 @@ def import_statement(
         statement_period=statement.statement_period,
         records_imported=imported_count,
         records_skipped=skipped_count,
+        balance_updated_count=balance_updated_count,
+        historical_count=historical_count,
         status=statement.status,
         imported_at=statement.imported_at,
     )

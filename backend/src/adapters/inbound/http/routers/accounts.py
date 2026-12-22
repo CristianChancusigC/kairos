@@ -1,4 +1,5 @@
 import uuid
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import delete, func, select, update
@@ -94,6 +95,7 @@ def create_account(
         masked_number=payload.masked_number.strip(),
         purpose=payload.purpose.strip() if payload.purpose else None,
         current_balance=payload.current_balance,
+        balance_as_of_date=payload.balance_as_of_date or date.today(),
     )
     db.add(account)
     db.commit()
@@ -138,8 +140,16 @@ def update_account(
         exclude_id=account.id,
     )
 
+    balance_changed = (
+        "current_balance" in updates
+        and updates["current_balance"] is not None
+        and updates["current_balance"] != account.current_balance
+    )
     for field, value in updates.items():
         setattr(account, field, value.strip() if isinstance(value, str) else value)
+
+    if balance_changed and "balance_as_of_date" not in updates:
+        account.balance_as_of_date = date.today()
 
     db.commit()
     db.refresh(account)

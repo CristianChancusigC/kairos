@@ -6,10 +6,12 @@ import type {
   AccountCreate,
   AccountUpdate,
   AutoCategorizeResponse,
+  BalanceImpactMode,
   Bank,
   BankCreate,
   BudgetCreate,
   CardCreate,
+  CashflowSeries,
   Category,
   CategoryCreate,
   ChatHistoryItem,
@@ -167,6 +169,19 @@ export class FinancialApiService {
     return this.http.get<DashboardSummary>(`${this.apiUrl}/dashboard/summary${query}`);
   }
 
+  getDashboardCashflow(
+    period: '30D' | '3M' | '6M' | '1A' | 'ALL',
+    monthYear?: string,
+    filters?: { bankId?: string | null; accountId?: string | null },
+  ): Observable<CashflowSeries> {
+    const params = new URLSearchParams();
+    params.set('period', period);
+    if (monthYear) params.set('month_year', monthYear);
+    if (filters?.bankId) params.set('bank_id', filters.bankId);
+    if (filters?.accountId) params.set('account_id', filters.accountId);
+    return this.http.get<CashflowSeries>(`${this.apiUrl}/dashboard/cashflow?${params}`);
+  }
+
   updateCategory(categoryId: string, payload: { name: string }): Observable<Category> {
     return this.http.patch<Category>(`${this.apiUrl}/categories/${categoryId}`, payload);
   }
@@ -237,6 +252,7 @@ export class FinancialApiService {
     card_id?: string | null;
     file_hash: string;
     statement_period: string;
+    balance_impact_mode?: BalanceImpactMode;
     transactions: {
       transaction_date: string;
       description: string;
@@ -250,12 +266,16 @@ export class FinancialApiService {
     id: string;
     records_imported: number;
     records_skipped: number;
+    balance_updated_count?: number;
+    historical_count?: number;
     status: string;
   }> {
     return this.http.post<{
       id: string;
       records_imported: number;
       records_skipped: number;
+      balance_updated_count?: number;
+      historical_count?: number;
       status: string;
     }>(`${this.apiUrl}/statements/import`, payload);
   }
@@ -288,8 +308,18 @@ export class FinancialApiService {
   triggerEmailSync(
     lookbackDays?: number,
     senderEmails?: string[],
+    balanceImpactMode: BalanceImpactMode = 'auto',
+    forceRescan = false,
   ): Observable<EmailSyncRunResponse> {
-    const body: { lookback_days?: number; sender_emails?: string[] } = {};
+    const body: {
+      lookback_days?: number;
+      sender_emails?: string[];
+      balance_impact_mode?: BalanceImpactMode;
+      force_rescan?: boolean;
+    } = {
+      balance_impact_mode: balanceImpactMode,
+      force_rescan: forceRescan,
+    };
     if (lookbackDays) body.lookback_days = lookbackDays;
     if (senderEmails && senderEmails.length > 0) body.sender_emails = senderEmails;
     return this.http.post<EmailSyncRunResponse>(`${this.apiUrl}/email-sync/sync`, body);

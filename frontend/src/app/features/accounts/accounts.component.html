@@ -96,6 +96,11 @@
               <div class="flex shrink-0 items-center gap-1"><span class="rounded-full bg-canvas px-2 py-0.5 text-[11px] font-medium text-muted">{{ acc.account_type }}</span><app-action-menu [items]="editDeleteMenu" [ariaLabel]="'Opciones para ' + acc.name" (selected)="onAccountAction($event, acc)" /></div>
             </div>
             <p class="money mt-3 text-2xl font-extrabold tracking-tight">{{ balances.format(acc.current_balance) }}</p>
+            @if (acc.balance_as_of_date) {
+              <p class="mt-1 text-[11px] text-muted">
+                Referencia de saldo: <span class="money">{{ acc.balance_as_of_date }}</span>
+              </p>
+            }
           </li>
         }
       </ul>
@@ -195,6 +200,13 @@
     <div>
       <label class="field-label" for="acc-balance">{{ editingId() ? 'Saldo actual' : 'Saldo inicial' }}</label>
       <input id="acc-balance" type="number" step="0.01" appNumericOnly [allowNegative]="true" class="field money" [(ngModel)]="accBalance" name="accBalance" />
+    </div>
+    <div class="sm:col-span-2">
+      <label class="field-label" for="acc-balance-date">Fecha de referencia del saldo</label>
+      <input id="acc-balance-date" type="date" class="field" [(ngModel)]="accBalanceAsOfDate" name="accBalanceAsOfDate" />
+      <p class="mt-1 text-[11px] text-muted">
+        En modo automático, los PDFs o correos anteriores a esta fecha se guardan solo como historial sin modificar tu saldo actual.
+      </p>
     </div>
   </form>
   <div modal-footer class="contents">

@@ -1,4 +1,5 @@
 import uuid
+from datetime import date
 from decimal import Decimal
 from typing import Literal
 
@@ -35,6 +36,7 @@ class AccountCreate(BaseModel):
     masked_number: str = Field(..., min_length=2, max_length=20)
     purpose: str | None = Field(default=None, max_length=255)
     current_balance: Decimal = Field(default=Decimal("0.00"))
+    balance_as_of_date: date | None = None
 
 
 class AccountUpdate(BaseModel):
@@ -44,6 +46,7 @@ class AccountUpdate(BaseModel):
     masked_number: str | None = Field(default=None, min_length=2, max_length=20)
     purpose: str | None = Field(default=None, max_length=255)
     current_balance: Decimal | None = None
+    balance_as_of_date: date | None = None
     is_active: bool | None = None
 
 
@@ -57,6 +60,7 @@ class AccountResponse(BaseModel):
     masked_number: str
     purpose: str | None
     current_balance: Decimal
+    balance_as_of_date: date | None = None
     is_active: bool
 
 

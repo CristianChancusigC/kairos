@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
-import type { FinancialAccount, PaymentCard } from '../../core/models/financial.models';
+import type { BalanceImpactMode, FinancialAccount, PaymentCard } from '../../core/models/financial.models';
 import { PiiAnonymizerService } from '../../core/pdf/pii-anonymizer.service';
 import type { ParsedStatement } from '../../core/pdf/statement-parser.models';
 import { StatementParserService } from '../../core/pdf/statement-parser.service';
@@ -31,7 +31,7 @@ export interface BatchImportItem {
   expanded: boolean;
   status: BatchItemStatus;
   errorMessage?: string;
-  result?: { imported: number; skipped: number };
+  result?: { imported: number; skipped: number; balanceUpdated?: number; historical?: number };
 }
 
 @Component({
@@ -62,6 +62,18 @@ export class PdfImportComponent {
 
   readonly selectedBankId = signal('');
   readonly globalTarget = signal('');
+  readonly balanceImpactMode = signal<BalanceImpactMode>('auto');
+
+  readonly balanceImpactHint = computed(() => {
+    switch (this.balanceImpactMode()) {
+      case 'none':
+        return 'Ningún movimiento de este lote modificará el saldo actual de tus cuentas (ideal para PDFs históricos).';
+      case 'all':
+        return 'Todos los movimientos importados en cuentas sumarán o restarán al saldo actual, sin importar su fecha.';
+      default:
+        return 'Solo los movimientos desde la fecha de referencia del saldo de cada cuenta actualizarán su saldo; los anteriores van solo a historial.';
+    }
+  });
 
   readonly bankNames = computed(() => new Map(this.store.banks().map((b) => [b.id, b.name])));
 
@@ -509,6 +521,7 @@ export class PdfImportComponent {
               card_id: kind === 'card' ? id : null,
               file_hash: parsed.fileHash,
               statement_period: parsed.statementPeriod,
+              balance_impact_mode: this.balanceImpactMode(),
               transactions: selectedTxs.map(({ selected: _s, ...rest }) => rest),
             }),
           );
@@ -521,7 +534,12 @@ export class PdfImportComponent {
             status: 'imported',
             included: false,
             expanded: false,
-            result: { imported: res.records_imported, skipped: res.records_skipped },
+            result: {
+              imported: res.records_imported,
+              skipped: res.records_skipped,
+              balanceUpdated: res.balance_updated_count ?? 0,
+              historical: res.historical_count ?? 0,
+            },
           });
         } catch (err) {
           if (err instanceof HttpErrorResponse && err.status === 409) {

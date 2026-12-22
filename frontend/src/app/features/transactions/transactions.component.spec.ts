@@ -125,7 +125,26 @@ describe('TransactionsComponent', () => {
       description: 'Supermaxi',
       amount: 36.05,
       currency: 'USD',
+      affects_balance: false,
     });
     expect(loadAllMock).toHaveBeenCalledTimes(1);
+
+    // Registro histórico en cuenta (sin afectar saldo)
+    comp.txTarget = 'account:a1';
+    comp.txDesc = 'Gasto pasado';
+    comp.txAmount = 20;
+    comp.txAffectsBalance = false;
+    comp.add();
+
+    expect(createTransactionMock).toHaveBeenLastCalledWith({
+      account_id: 'a1',
+      card_id: null,
+      transaction_type: 'expense',
+      transaction_date: '2026-12-10',
+      description: 'Gasto pasado',
+      amount: 20,
+      currency: 'USD',
+      affects_balance: false,
+    });
   });
 });

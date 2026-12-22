@@ -25,6 +25,10 @@ from src.adapters.outbound.email.google_oauth import (
     refresh_access_token,
 )
 from src.adapters.outbound.email.token_crypto import decrypt_token
+from src.adapters.outbound.persistence.balance import (
+    BalanceImpactMode,
+    should_affect_balance,
+)
 from src.adapters.outbound.persistence.models.email_sync import (
     EmailSyncConfigModel,
     ProcessedEmailMessageModel,
@@ -66,6 +70,7 @@ class SyncedTransactionPreview:
 @dataclass
 class EmailSyncSummary:
     checked: int = 0
+    already_processed: int = 0
     imported: int = 0
     internal_transfers: int = 0
     duplicates: int = 0
@@ -136,7 +141,9 @@ def sync_user_gmail(
     *,
     lookback_days: int | None = None,
     sender_emails: list[str] | None = None,
-    max_messages: int = 50,
+    balance_impact_mode: BalanceImpactMode = "auto",
+    force_rescan: bool = False,
+    max_messages: int = 100,
 ) -> EmailSyncSummary:
     if config.status == "disconnected" or not config.encrypted_refresh_token:
         raise ValueError("Gmail no está conectado para este usuario.")
@@ -195,16 +202,58 @@ def sync_user_gmail(
         summary.last_sync_at = now_utc
         return summary
 
-    already_processed = set(
+    existing_processed_rows = list(
         db.scalars(
-            select(ProcessedEmailMessageModel.gmail_message_id).where(
+            select(ProcessedEmailMessageModel).where(
                 ProcessedEmailMessageModel.user_id == config.user_id,
                 ProcessedEmailMessageModel.gmail_message_id.in_(message_ids),
             )
         ).all()
     )
+    processed_by_mid = {row.gmail_message_id: row for row in existing_processed_rows}
 
-    pending_ids = [mid for mid in message_ids if mid not in already_processed]
+    # Si un movimiento importado fue eliminado anteriormente (transaction_id quedó en NULL),
+    # liberamos el correo automáticamente para volver a evaluarlo.
+    orphaned_mids: set[str] = set()
+    for mid, row in list(processed_by_mid.items()):
+        if row.status == "imported" and row.transaction_id is None:
+            orphaned_mids.add(mid)
+            db.delete(row)
+            del processed_by_mid[mid]
+    if orphaned_mids:
+        db.flush()
+
+    if force_rescan:
+        pending_ids = list(message_ids)
+        summary.already_processed = 0
+    else:
+        pending_ids = [mid for mid in message_ids if mid not in processed_by_mid]
+        summary.already_processed = len(message_ids) - len(pending_ids)
+
+    def _record_processed(
+        mid: str,
+        *,
+        sender_email: str | None,
+        status: str,
+        transaction_id: uuid.UUID | None = None,
+    ) -> None:
+        existing_row = processed_by_mid.get(mid)
+        if existing_row is not None:
+            existing_row.sender_email = sender_email
+            existing_row.status = status
+            existing_row.transaction_id = transaction_id
+            existing_row.processed_at = now_utc
+        else:
+            new_row = ProcessedEmailMessageModel(
+                user_id=config.user_id,
+                gmail_message_id=mid,
+                sender_email=sender_email,
+                status=status,
+                transaction_id=transaction_id,
+            )
+            db.add(new_row)
+            processed_by_mid[mid] = new_row
+
     summary.checked = len(pending_ids)
     if not pending_ids:
         config.last_sync_at = now_utc
@@ -247,13 +296,10 @@ def sync_user_gmail(
             )
 
             if outcome.status == "ignored" or outcome.transaction is None:
-                db.add(
-                    ProcessedEmailMessageModel(
-                        user_id=config.user_id,
-                        gmail_message_id=message_id,
-                        sender_email=msg.sender_email or None,
-                        status="ignored",
-                    )
+                _record_processed(
+                    message_id,
+                    sender_email=msg.sender_email or None,
+                    status="ignored",
                 )
                 summary.ignored += 1
                 summary.items.append(
@@ -325,14 +371,11 @@ def sync_user_gmail(
                 ):
                     if fuzzy_transfer is not None:
                         matched_tx_ids.add(fuzzy_transfer.id)
-                    db.add(
-                        ProcessedEmailMessageModel(
-                            user_id=config.user_id,
-                            gmail_message_id=message_id,
-                            sender_email=msg.sender_email or None,
-                            status="duplicate",
-                            transaction_id=fuzzy_transfer.id if fuzzy_transfer else None,
-                        )
+                    _record_processed(
+                        message_id,
+                        sender_email=msg.sender_email or None,
+                        status="duplicate",
+                        transaction_id=fuzzy_transfer.id if fuzzy_transfer else None,
                     )
                     summary.duplicates += 1
                     summary.items.append(
@@ -363,6 +406,16 @@ def sync_user_gmail(
                 db.add(group)
                 db.flush()
 
+                affects_out = should_affect_balance(
+                    mode=balance_impact_mode,
+                    tx_date=parsed.transaction_date,
+                    balance_as_of_date=getattr(account, "balance_as_of_date", None),
+                )
+                affects_in = should_affect_balance(
+                    mode=balance_impact_mode,
+                    tx_date=parsed.transaction_date,
+                    balance_as_of_date=getattr(dest_account, "balance_as_of_date", None),
+                )
                 tx_out = TransactionModel(
                     user_id=config.user_id,
                     account_id=account.id,
@@ -374,6 +427,7 @@ def sync_user_gmail(
                     currency="USD",
                     transaction_type=TransactionType.TRANSFER_OUT,
                     source="gmail",
+                    affects_balance=affects_out,
                     fingerprint_hash=fp_out,
                 )
                 tx_in = TransactionModel(
@@ -387,6 +441,7 @@ def sync_user_gmail(
                     currency="USD",
                     transaction_type=TransactionType.TRANSFER_IN,
                     source="gmail",
+                    affects_balance=affects_in,
                     fingerprint_hash=fp_in,
                 )
                 db.add(tx_out)
@@ -395,22 +450,26 @@ def sync_user_gmail(
 
                 existing_fingerprints.add(fp_out)
                 existing_fingerprints.add(fp_in)
-                account.current_balance -= parsed.amount
-                dest_account.current_balance += parsed.amount
+                if affects_out:
+                    account.current_balance -= parsed.amount
+                if affects_in:
+                    dest_account.current_balance += parsed.amount
 
-                db.add(
-                    ProcessedEmailMessageModel(
-                        user_id=config.user_id,
-                        gmail_message_id=message_id,
-                        sender_email=msg.sender_email or None,
-                        status="imported",
-                        transaction_id=tx_out.id,
-                    )
+                _record_processed(
+                    message_id,
+                    sender_email=msg.sender_email or None,
+                    status="imported",
+                    transaction_id=tx_out.id,
                 )
                 matched_tx_ids.add(tx_out.id)
                 matched_tx_ids.add(tx_in.id)
                 summary.imported += 1
                 summary.internal_transfers += 1
+                transfer_note = (
+                    "Transferencia entre tus propias cuentas (no se cuenta como gasto)."
+                    if (affects_out or affects_in)
+                    else "Transferencia entre tus cuentas (solo historial, sin modificar saldos)."
+                )
                 summary.items.append(
                     SyncedTransactionPreview(
                         status="internal_transfer",
@@ -421,7 +480,7 @@ def sync_user_gmail(
                         transaction_type=TransactionType.TRANSFER_OUT.value,
                         method=outcome.method,
                         target_name=f"{account.name} → {dest_account.name}",
-                        reason="Transferencia entre tus propias cuentas (no se cuenta como gasto).",
+                        reason=transfer_note,
                     )
                 )
                 continue
@@ -463,14 +522,11 @@ def sync_user_gmail(
             if fp in existing_fingerprints or fuzzy_match is not None:
                 if fuzzy_match is not None:
                     matched_tx_ids.add(fuzzy_match.id)
-                db.add(
-                    ProcessedEmailMessageModel(
-                        user_id=config.user_id,
-                        gmail_message_id=message_id,
-                        sender_email=msg.sender_email or None,
-                        status="duplicate",
-                        transaction_id=fuzzy_match.id if fuzzy_match else None,
-                    )
+                _record_processed(
+                    message_id,
+                    sender_email=msg.sender_email or None,
+                    status="duplicate",
+                    transaction_id=fuzzy_match.id if fuzzy_match else None,
                 )
                 summary.duplicates += 1
                 summary.items.append(
@@ -494,6 +550,15 @@ def sync_user_gmail(
                 continue
 
             existing_fingerprints.add(fp)
+            affects = (
+                should_affect_balance(
+                    mode=balance_impact_mode,
+                    tx_date=parsed.transaction_date,
+                    balance_as_of_date=getattr(account, "balance_as_of_date", None),
+                )
+                if account is not None
+                else False
+            )
             tx = TransactionModel(
                 user_id=config.user_id,
                 account_id=account_id,
@@ -505,28 +570,34 @@ def sync_user_gmail(
                 currency="USD",
                 transaction_type=parsed.transaction_type,
                 source="gmail",
+                affects_balance=affects,
                 fingerprint_hash=fp,
             )
             db.add(tx)
             db.flush()
 
-            if account is not None:
+            if account is not None and affects:
                 if parsed.transaction_type == TransactionType.INCOME:
                     account.current_balance += parsed.amount
                 else:
                     account.current_balance -= parsed.amount
 
-            db.add(
-                ProcessedEmailMessageModel(
-                    user_id=config.user_id,
-                    gmail_message_id=message_id,
-                    sender_email=msg.sender_email or None,
-                    status="imported",
-                    transaction_id=tx.id,
-                )
+            _record_processed(
+                message_id,
+                sender_email=msg.sender_email or None,
+                status="imported",
+                transaction_id=tx.id,
             )
             matched_tx_ids.add(tx.id)
             summary.imported += 1
+            if account is not None and not affects:
+                saved_reason = (
+                    f"Guardado en {target_name} (solo historial, sin modificar saldo)."
+                )
+            elif target_name:
+                saved_reason = f"Guardado en {target_name}."
+            else:
+                saved_reason = "Guardado sin cuenta/tarjeta asignada."
             summary.items.append(
                 SyncedTransactionPreview(
                     status="imported",
@@ -537,11 +608,7 @@ def sync_user_gmail(
                     transaction_type=parsed.transaction_type,
                     method=outcome.method,
                     target_name=target_name,
-                    reason=(
-                        f"Guardado en {target_name}."
-                        if target_name
-                        else "Guardado sin cuenta/tarjeta asignada."
-                    ),
+                    reason=saved_reason,
                 )
             )
         except (GmailApiError, GoogleOAuthError) as exc:

@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,9 @@ from src.adapters.inbound.http.schemas.transactions import (
     TransferResponse,
 )
 from src.adapters.outbound.persistence.db import get_db
+from src.adapters.outbound.persistence.models.email_sync import (
+    ProcessedEmailMessageModel,
+)
 from src.adapters.outbound.persistence.models.identity import (
     FinancialAccountModel,
     PaymentCardModel,
@@ -66,7 +69,7 @@ def list_transactions(
     category_id: uuid.UUID | None = None,
     start_date: date | None = None,
     end_date: date | None = None,
-    limit: int = Query(default=100, ge=1, le=500),
+    limit: int = Query(default=500, ge=1, le=2000),
 ) -> list[TransactionModel]:
     stmt = select(TransactionModel).where(TransactionModel.user_id == current_user.id)
     if account_id:
@@ -143,12 +146,13 @@ def create_transaction(
         currency=payload.currency.upper(),
         transaction_type=payload.transaction_type,
         source="manual",
+        affects_balance=bool(payload.affects_balance and account is not None),
         fingerprint_hash=fingerprint,
         notes=payload.notes,
     )
     db.add(tx)
 
-    if account:
+    if account and payload.affects_balance:
         if payload.transaction_type == TransactionType.INCOME:
             account.current_balance += payload.amount
         else:
@@ -260,7 +264,7 @@ def create_internal_transfer(
 
 
 def _revert_balance(db: Session, user_id: uuid.UUID, tx: TransactionModel) -> None:
-    if not tx.account_id:
+    if not tx.account_id or not getattr(tx, "affects_balance", True):
         return
     account = db.scalar(
         select(FinancialAccountModel).where(
@@ -290,6 +294,15 @@ def bulk_delete_transactions(
             )
         ).all()
     )
+    tx_ids = [tx.id for tx in txs]
+    if tx_ids:
+        # Libera correos de Gmail vinculados a los movimientos eliminados para que puedan re-importarse
+        db.execute(
+            delete(ProcessedEmailMessageModel).where(
+                ProcessedEmailMessageModel.user_id == current_user.id,
+                ProcessedEmailMessageModel.transaction_id.in_(tx_ids),
+            )
+        )
     for tx in txs:
         _revert_balance(db, current_user.id, tx)
         db.delete(tx)
@@ -314,6 +327,12 @@ def delete_transaction(
             status_code=status.HTTP_404_NOT_FOUND, detail="Movimiento no encontrado"
         )
 
+    db.execute(
+        delete(ProcessedEmailMessageModel).where(
+            ProcessedEmailMessageModel.user_id == current_user.id,
+            ProcessedEmailMessageModel.transaction_id == tx.id,
+        )
+    )
     _revert_balance(db, current_user.id, tx)
     db.delete(tx)
     db.commit()
