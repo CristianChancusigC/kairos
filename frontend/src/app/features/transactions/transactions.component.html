@@ -12,7 +12,7 @@
     emptyTitle="Sin movimientos"
     emptyDescription="No hay movimientos que coincidan. Registra uno o ajusta los filtros."
   >
-    <button table-actions type="button" class="btn btn-primary" (click)="dialogOpen.set(true)">+ Movimiento</button>
+    <button table-actions type="button" class="btn btn-primary" (click)="openNewDialog()">+ Movimiento</button>
     <button selection-actions type="button" class="btn btn-ghost !p-1.5 text-loss" [disabled]="deleting()" aria-label="Eliminar seleccionados" title="Eliminar seleccionados" (click)="removeSelected()"><app-icon name="trash" /></button>
 
     <ng-template #cell let-tx let-key="key">

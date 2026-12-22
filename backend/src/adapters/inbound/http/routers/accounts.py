@@ -148,7 +148,9 @@ def update_account(
     for field, value in updates.items():
         setattr(account, field, value.strip() if isinstance(value, str) else value)
 
-    if balance_changed and "balance_as_of_date" not in updates:
+    if (balance_changed or account.balance_as_of_date is None) and (
+        "balance_as_of_date" not in updates or updates["balance_as_of_date"] is None
+    ):
         account.balance_as_of_date = date.today()
 
     db.commit()

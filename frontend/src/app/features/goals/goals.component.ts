@@ -5,7 +5,7 @@ import { FinancialApiService } from '../../core/services/financial-api.service';
 import { FinanceStore } from '../../core/state/finance.store';
 import { ConfirmService } from '../../core/ui/confirm.service';
 import { ToastService } from '../../core/ui/toast.service';
-import { errorDetail, formatMoney } from '../../core/utils/format';
+import { errorDetail, formatMoney, localTodayIso } from '../../core/utils/format';
 import { ActionMenuComponent, ActionMenuItem } from '../../shared/components/action-menu/action-menu.component';
 import { EmptyStateComponent } from '../../shared/components/empty-state/empty-state.component';
 import { ModalComponent } from '../../shared/components/modal/modal.component';
@@ -36,7 +36,7 @@ export class GoalsComponent {
   goalName = '';
   goalTarget = 0;
   goalCurrent = 0;
-  goalDeadline = new Date(new Date().setMonth(new Date().getMonth() + 6)).toISOString().slice(0, 10);
+  goalDeadline = localTodayIso(new Date(new Date().setMonth(new Date().getMonth() + 6)));
   goalPriority: GoalPriority = 'high';
   contributionAmount = 50;
 
@@ -55,6 +55,18 @@ export class GoalsComponent {
 
   priorityLabel(p: GoalPriority): string {
     return { high: 'Alta', medium: 'Media', low: 'Baja' }[p];
+  }
+
+  statusLabel(status: string): string {
+    return (
+      {
+        active: 'Activa',
+        in_progress: 'En progreso',
+        completed: 'Completada',
+        paused: 'Pausada',
+        cancelled: 'Cancelada',
+      }[status] ?? status
+    );
   }
 
   barWidth(pct: string): number {
@@ -96,7 +108,7 @@ export class GoalsComponent {
     this.api
       .addGoalContribution(goal.id, {
         amount: Number(this.contributionAmount),
-        contribution_date: new Date().toISOString().slice(0, 10),
+        contribution_date: localTodayIso(),
         notes: 'Aporte rápido',
       })
       .subscribe({

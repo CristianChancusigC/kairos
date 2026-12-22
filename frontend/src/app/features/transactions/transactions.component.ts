@@ -5,7 +5,7 @@ import { FinancialApiService } from '../../core/services/financial-api.service';
 import { FinanceStore } from '../../core/state/finance.store';
 import { ConfirmService } from '../../core/ui/confirm.service';
 import { ToastService } from '../../core/ui/toast.service';
-import { errorDetail, formatMoney } from '../../core/utils/format';
+import { errorDetail, formatMoney, localTodayIso } from '../../core/utils/format';
 import {
   DataTableComponent,
   TableColumn,
@@ -96,7 +96,7 @@ export class TransactionsComponent {
   readonly txOriginKind = signal<'all' | 'account' | 'card'>('all');
   txTarget = '';
   txType: 'income' | 'expense' = 'expense';
-  txDate = new Date().toISOString().slice(0, 10);
+  txDate = localTodayIso();
   txDesc = '';
   txAmount = 0;
   txAffectsBalance = true;
@@ -117,6 +117,12 @@ export class TransactionsComponent {
 
   constructor() {
     this.store.ensureLoaded();
+  }
+
+  openNewDialog(): void {
+    this.txDate = localTodayIso();
+    this.txAffectsBalance = true;
+    this.dialogOpen.set(true);
   }
 
   accountLabel(acc: FinancialAccount): string {
