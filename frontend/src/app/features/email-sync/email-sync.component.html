@@ -239,8 +239,8 @@
                         <span class="rounded-full bg-canvas px-2 py-0.5 text-[11px] text-muted">{{ it.target_name }}</span>
                       }
                       @if (it.method === 'regex' || it.method === 'llm') {
-                        <span class="rounded-full bg-assistant/10 px-1.5 py-0.5 text-[10px] uppercase text-assistant">
-                          {{ it.method }}
+                        <span class="rounded-full bg-assistant/10 px-1.5 py-0.5 text-[10px] font-medium text-assistant">
+                          {{ methodLabel(it.method) }}
                         </span>
                       }
                     </div>
@@ -332,7 +332,7 @@
       @if (!hasValidTerms() || showPrivacyDetails()) {
         <ul class="space-y-2 rounded-xl border border-line bg-canvas p-4 text-sm text-muted">
           <li>
-            <strong class="text-fg">Solo lectura (`gmail.readonly`):</strong> Kairos nunca envía, responde, modifica ni elimina correos de tu cuenta.
+            <strong class="text-fg">Solo lectura en Gmail:</strong> Kairos nunca envía, responde, modifica ni elimina correos de tu cuenta.
           </li>
           <li>
             <strong class="text-fg">Filtro estricto por remitente:</strong> solo se consultan mensajes enviados por las direcciones exactas que configures abajo; el resto de tu bandeja se ignora por completo.
@@ -344,7 +344,7 @@
             <strong class="text-fg">Uso responsable de IA:</strong> si el formato de un correo varía, se envía únicamente el extracto sanitizado (sin cédula, nombre ni números completos) al proveedor de IA configurado.
           </li>
           <li>
-            <strong class="text-fg">Control y revocación inmediata:</strong> tu token se guarda cifrado (Fernet) y puedes revocarlo al instante con el botón <em>Desconectar</em>.
+            <strong class="text-fg">Control y revocación inmediata:</strong> tu acceso se guarda cifrado y puedes revocarlo al instante con el botón <em>Desconectar</em>.
           </li>
         </ul>
       }

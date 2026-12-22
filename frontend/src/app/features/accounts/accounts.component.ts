@@ -6,7 +6,7 @@ import { FinanceStore } from '../../core/state/finance.store';
 import { BalanceVisibilityService } from '../../core/ui/balance-visibility.service';
 import { ConfirmService } from '../../core/ui/confirm.service';
 import { ToastService } from '../../core/ui/toast.service';
-import { errorDetail, formatMoney } from '../../core/utils/format';
+import { errorDetail, formatIsoDate, formatMoney } from '../../core/utils/format';
 import { ActionMenuComponent, ActionMenuItem } from '../../shared/components/action-menu/action-menu.component';
 import { EmptyStateComponent } from '../../shared/components/empty-state/empty-state.component';
 import { ModalComponent } from '../../shared/components/modal/modal.component';
@@ -28,6 +28,7 @@ export class AccountsComponent {
   protected readonly store = inject(FinanceStore);
   protected readonly balances = inject(BalanceVisibilityService);
   protected readonly money = formatMoney;
+  protected readonly formatDate = formatIsoDate;
 
   readonly dialog = signal<Dialog>(null);
   readonly editingId = signal<string | null>(null);
@@ -61,9 +62,6 @@ export class AccountsComponent {
   accType: AccountType = 'savings';
   accMask = '';
   accBalance = 0;
-  accBalanceAsOfDate = new Date().toISOString().slice(0, 10);
-  private accOriginalBalance: number | null = null;
-  private accOriginalAsOfDate: string | null = null;
 
   cardBankId = '';
   cardName = '';
@@ -123,6 +121,16 @@ export class AccountsComponent {
     this.dialog.set('bank');
   }
 
+  accountTypeLabel(type: AccountType): string {
+    return {
+      savings: 'Ahorros',
+      checking: 'Corriente',
+      investment: 'Inversión',
+      cash: 'Efectivo',
+      other: 'Otra',
+    }[type];
+  }
+
   editAccount(acc: FinancialAccount): void {
     this.editingId.set(acc.id);
     this.accBankId = acc.bank_id;
@@ -130,9 +138,6 @@ export class AccountsComponent {
     this.accType = acc.account_type;
     this.accMask = acc.masked_number;
     this.accBalance = Number(acc.current_balance);
-    this.accOriginalBalance = Number(acc.current_balance);
-    this.accBalanceAsOfDate = acc.balance_as_of_date ?? '';
-    this.accOriginalAsOfDate = acc.balance_as_of_date ?? '';
     this.dialog.set('account');
   }
 
@@ -160,28 +165,12 @@ export class AccountsComponent {
   saveAccount(): void {
     if (!this.accBankId || !this.accName.trim()) return;
     const id = this.editingId();
-    const balanceNum = Number(this.accBalance);
-    const today = new Date().toISOString().slice(0, 10);
-    // Si al editar cambia el saldo y no tocó manualmente la fecha de referencia, actualizarla a hoy
-    let asOfDate: string | null = this.accBalanceAsOfDate || null;
-    if (
-      id &&
-      this.accOriginalBalance !== null &&
-      balanceNum !== this.accOriginalBalance &&
-      this.accBalanceAsOfDate === (this.accOriginalAsOfDate ?? '')
-    ) {
-      asOfDate = today;
-    } else if (!id && !asOfDate) {
-      asOfDate = today;
-    }
-
     const payload = {
       bank_id: this.accBankId,
       name: this.accName,
       account_type: this.accType,
       masked_number: this.accMask,
-      current_balance: balanceNum,
-      balance_as_of_date: asOfDate,
+      current_balance: Number(this.accBalance),
     };
     this.run(
       id ? this.api.updateAccount(id, payload) : this.api.createAccount(payload),
@@ -270,9 +259,6 @@ export class AccountsComponent {
     this.accType = 'savings';
     this.accMask = '';
     this.accBalance = 0;
-    this.accBalanceAsOfDate = new Date().toISOString().slice(0, 10);
-    this.accOriginalBalance = null;
-    this.accOriginalAsOfDate = null;
     this.cardBankId = '';
     this.cardName = '';
     this.cardType = 'credit';

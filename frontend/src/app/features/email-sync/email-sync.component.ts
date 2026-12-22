@@ -439,6 +439,12 @@ export class EmailSyncComponent {
     });
   }
 
+  methodLabel(method: string): string {
+    if (method === 'regex') return 'Plantilla';
+    if (method === 'llm') return 'IA';
+    return method;
+  }
+
   itemStatusBadge(status: SyncItemStatus): { label: string; css: string } {
     switch (status) {
       case 'imported':
