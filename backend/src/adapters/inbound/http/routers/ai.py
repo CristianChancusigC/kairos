@@ -6,6 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from openai import OpenAIError
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, or_, select
 from sqlalchemy.orm import Session
@@ -37,10 +38,17 @@ router = APIRouter(prefix="/ai", tags=["AI"])
 MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
 
+class AutoCategorizeRequest(BaseModel):
+    start_date: date | None = None
+    end_date: date | None = None
+    limit: int = Field(default=200, ge=1, le=500)
+
+
 class AutoCategorizeResponse(BaseModel):
     processed: int
     categorized: int
     uncategorized: int
+    remaining_uncategorized: int = 0
 
 
 @router.post("/categorize", response_model=AutoCategorizeResponse)
@@ -48,8 +56,20 @@ def auto_categorize_transactions(
     current_user: Annotated[UserModel, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     ai_provider: Annotated[AIProviderPort, Depends(get_ai_provider)],
-    limit: int = 50,
+    payload: AutoCategorizeRequest | None = None,
+    limit: int | None = None,
 ) -> AutoCategorizeResponse:
+    start_date = payload.start_date if payload else None
+    end_date = payload.end_date if payload else None
+    if start_date and end_date and start_date > end_date:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La fecha inicial no puede ser posterior a la fecha final.",
+        )
+
+    effective_limit = payload.limit if payload else (limit if limit is not None else 200)
+    effective_limit = max(1, min(effective_limit, 500))
+
     categories = list(
         db.scalars(
             select(CategoryModel).where(
@@ -66,26 +86,48 @@ def auto_categorize_transactions(
             detail="Crea al menos una categoría antes de ejecutar la clasificación automática",
         )
 
+    conditions: list[Any] = [
+        TransactionModel.user_id == current_user.id,
+        TransactionModel.category_id.is_(None),
+        TransactionModel.transaction_type.in_(
+            [TransactionType.INCOME, TransactionType.EXPENSE]
+        ),
+    ]
+    if start_date is not None:
+        conditions.append(TransactionModel.transaction_date >= start_date)
+    if end_date is not None:
+        conditions.append(TransactionModel.transaction_date <= end_date)
+
+    total_matching = int(
+        db.scalar(select(func.count(TransactionModel.id)).where(*conditions)) or 0
+    )
+    if total_matching == 0:
+        return AutoCategorizeResponse(
+            processed=0, categorized=0, uncategorized=0, remaining_uncategorized=0
+        )
+
     pending_txs = list(
         db.scalars(
             select(TransactionModel)
-            .where(
-                TransactionModel.user_id == current_user.id,
-                TransactionModel.category_id.is_(None),
-            )
-            .limit(limit)
+            .where(*conditions)
+            .order_by(desc(TransactionModel.transaction_date), desc(TransactionModel.created_at))
+            .limit(effective_limit)
         ).all()
     )
-    if not pending_txs:
-        return AutoCategorizeResponse(processed=0, categorized=0, uncategorized=0)
 
     cat_by_name = {c.name: c.id for c in categories}
     batch_input = [{"id": str(tx.id), "description": tx.description} for tx in pending_txs]
 
-    assignments = ai_provider.categorize_batch(
-        transactions=batch_input,
-        categories=list(cat_by_name.keys()),
-    )
+    try:
+        assignments = ai_provider.categorize_batch(
+            transactions=batch_input,
+            categories=list(cat_by_name.keys()),
+        )
+    except OpenAIError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="No se pudo completar la clasificación con el proveedor de IA. Intenta con un rango más pequeño.",
+        ) from exc
 
     categorized = 0
     for tx in pending_txs:
@@ -99,6 +141,7 @@ def auto_categorize_transactions(
         processed=len(pending_txs),
         categorized=categorized,
         uncategorized=len(pending_txs) - categorized,
+        remaining_uncategorized=max(total_matching - len(pending_txs), 0),
     )
 
 

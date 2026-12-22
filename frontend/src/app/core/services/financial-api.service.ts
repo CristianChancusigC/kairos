@@ -191,11 +191,17 @@ export class FinancialApiService {
     return this.http.delete<void>(`${this.apiUrl}/categories/${categoryId}${query}`);
   }
 
-  autoCategorize(limit = 50): Observable<AutoCategorizeResponse> {
-    return this.http.post<AutoCategorizeResponse>(
-      `${this.apiUrl}/ai/categorize?limit=${limit}`,
-      {},
-    );
+  autoCategorize(options?: {
+    startDate?: string | null;
+    endDate?: string | null;
+    limit?: number;
+  }): Observable<AutoCategorizeResponse> {
+    const body: { start_date?: string; end_date?: string; limit: number } = {
+      limit: options?.limit ?? 200,
+    };
+    if (options?.startDate) body.start_date = options.startDate;
+    if (options?.endDate) body.end_date = options.endDate;
+    return this.http.post<AutoCategorizeResponse>(`${this.apiUrl}/ai/categorize`, body);
   }
 
   simulatePurchase(payload: PurchaseSimulationRequest): Observable<PurchaseSimulationResponse> {

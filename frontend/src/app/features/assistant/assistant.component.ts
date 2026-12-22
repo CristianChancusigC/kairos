@@ -8,7 +8,7 @@ import type {
 import { FinancialApiService } from '../../core/services/financial-api.service';
 import { FinanceStore } from '../../core/state/finance.store';
 import { ToastService } from '../../core/ui/toast.service';
-import { errorDetail, formatMoney } from '../../core/utils/format';
+import { errorDetail, formatIsoDate, formatMoney, localTodayIso } from '../../core/utils/format';
 import { BarChartComponent, BarSeries } from '../../shared/components/charts/bar-chart.component';
 import { NumericOnlyDirective } from '../../shared/directives/numeric-only.directive';
 
@@ -46,6 +46,40 @@ export class AssistantComponent {
   }
   readonly categorizing = signal(false);
   readonly catResult = signal<AutoCategorizeResponse | null>(null);
+  readonly catRangeMode = signal<'1m' | '3m' | 'custom' | 'all'>('1m');
+  catStartDate = this.monthsAgoIso(1);
+  catEndDate = localTodayIso();
+
+  private monthsAgoIso(months: number): string {
+    const d = new Date();
+    d.setMonth(d.getMonth() - months);
+    return localTodayIso(d);
+  }
+
+  setCatRangeMode(mode: '1m' | '3m' | 'custom' | 'all'): void {
+    this.catRangeMode.set(mode);
+    const today = localTodayIso();
+    if (mode === '1m') {
+      this.catStartDate = this.monthsAgoIso(1);
+      this.catEndDate = today;
+    } else if (mode === '3m') {
+      this.catStartDate = this.monthsAgoIso(3);
+      this.catEndDate = today;
+    } else if (mode === 'custom') {
+      if (!this.catStartDate) this.catStartDate = this.monthsAgoIso(1);
+      if (!this.catEndDate) this.catEndDate = today;
+    }
+  }
+
+  catScopeSummary(): string {
+    const mode = this.catRangeMode();
+    if (mode === 'all') {
+      return 'Se clasificarán todos los movimientos sin categoría (hasta 200 por ejecución).';
+    }
+    const from = this.catStartDate ? formatIsoDate(this.catStartDate) : 'el inicio';
+    const to = this.catEndDate ? formatIsoDate(this.catEndDate) : 'hoy';
+    return `Movimientos sin categoría del ${from} al ${to}.`;
+  }
 
   readonly currentMonth = new Date().toISOString().slice(0, 7);
   simItem = '';
@@ -101,14 +135,27 @@ export class AssistantComponent {
   }
 
   runAutoCategorize(): void {
+    const mode = this.catRangeMode();
+    const startDate = mode === 'all' ? null : this.catStartDate || null;
+    const endDate = mode === 'all' ? null : this.catEndDate || null;
+
+    if (startDate && endDate && startDate > endDate) {
+      this.toast.error('La fecha "Desde" no puede ser mayor que la fecha "Hasta".');
+      return;
+    }
+
     this.categorizing.set(true);
-    this.api.autoCategorize().subscribe({
+    this.api.autoCategorize({ startDate, endDate, limit: 200 }).subscribe({
       next: (res) => {
         this.catResult.set(res);
         this.categorizing.set(false);
-        if (res.categorized > 0) {
-          this.toast.success(`${res.categorized} movimientos categorizados`);
+        if (res.processed === 0) {
+          this.toast.success('No hay movimientos sin categoría en el rango elegido.');
+        } else if (res.categorized > 0) {
+          this.toast.success(`${res.categorized} movimiento(s) categorizado(s)`);
           this.store.loadAll();
+        } else {
+          this.toast.success('Revisión completada sin nuevas categorías asignadas.');
         }
       },
       error: (err) => {
