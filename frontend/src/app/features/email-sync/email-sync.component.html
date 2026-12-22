@@ -50,6 +50,18 @@
             <option [ngValue]="30">Últimos 30 días</option>
           </select>
 
+          <select
+            class="field !w-auto !py-2 text-xs"
+            aria-label="Impacto en el saldo de cuentas"
+            title="Define si los movimientos encontrados modifican el saldo actual de tus cuentas"
+            [(ngModel)]="syncBalanceMode"
+            [disabled]="syncing() || cfg.status !== 'connected'"
+          >
+            <option value="auto">Saldo: Automático</option>
+            <option value="none">Saldo: Solo historial</option>
+            <option value="all">Saldo: Aplicar todo</option>
+          </select>
+
           <button
             type="button"
             class="btn"
@@ -125,13 +137,27 @@
       </dl>
 
       @if (cfg.status === 'connected') {
-        <div class="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-canvas/70 px-3.5 py-2.5 text-xs">
-          <span
-            class="inline-block h-2 w-2 shrink-0 rounded-full"
-            [class]="selectedSyncSenderList().length > 0 ? 'bg-gain' : 'bg-caution'"
-          ></span>
-          <span class="font-semibold text-fg">Alcance de la búsqueda:</span>
-          <span class="text-muted">{{ searchScopeSummary() }}</span>
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-canvas/70 px-3.5 py-2.5 text-xs">
+          <div class="flex flex-wrap items-center gap-2">
+            <span
+              class="inline-block h-2 w-2 shrink-0 rounded-full"
+              [class]="selectedSyncSenderList().length > 0 ? 'bg-gain' : 'bg-caution'"
+            ></span>
+            <span class="font-semibold text-fg">Alcance de la búsqueda:</span>
+            <span class="text-muted">{{ searchScopeSummary() }}</span>
+          </div>
+          <label
+            class="flex cursor-pointer items-center gap-1.5 text-xs text-muted hover:text-fg"
+            title="Vuelve a analizar correos del rango aunque ya hayan sido revisados en una búsqueda anterior (no duplica movimientos ya guardados)."
+          >
+            <input
+              type="checkbox"
+              class="h-3.5 w-3.5 accent-[var(--color-primary)]"
+              [(ngModel)]="forceRescan"
+              [disabled]="syncing()"
+            />
+            <span>Re-escanear ya revisados</span>
+          </label>
         </div>
       }
 
@@ -188,6 +214,12 @@
               }
             </div>
           </div>
+
+          @if ((res.already_processed ?? 0) > 0) {
+            <p class="mt-2 text-xs text-muted">
+              Se omitieron <strong class="money text-fg">{{ res.already_processed }}</strong> correo(s) que ya habían sido revisados en búsquedas anteriores. Si deseas volver a analizarlos, marca <em>Re-escanear ya revisados</em> arriba.
+            </p>
+          }
 
           @if (filteredResultItems().length > 0) {
             <ul class="mt-3 divide-y divide-line/60 rounded-xl border border-line bg-surface">

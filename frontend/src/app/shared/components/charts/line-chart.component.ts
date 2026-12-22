@@ -30,6 +30,8 @@ export class LineChartComponent {
     effect(() => {
       const colors = this.theme.colors();
       const base = this.theme.baseOptions(colors, this.format());
+      const labels = this.labels();
+      const pointRadius = labels.length <= 1 ? 5 : labels.length <= 14 ? 3 : 0;
       const datasets = this.series().map((s) => {
         const color = this.theme.resolve(s.color, colors);
         return {
@@ -41,7 +43,7 @@ export class LineChartComponent {
           fill: s.fill ?? false,
           tension: 0.35,
           borderWidth: 2.5,
-          pointRadius: 0,
+          pointRadius,
           pointHoverRadius: 5,
           pointBackgroundColor: color,
         };

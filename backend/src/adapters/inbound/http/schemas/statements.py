@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.adapters.outbound.persistence.balance import BalanceImpactMode
+
 
 class StatementTransactionItem(BaseModel):
     transaction_date: date
@@ -21,6 +23,7 @@ class StatementImportCreate(BaseModel):
     card_id: uuid.UUID | None = None
     file_hash: str = Field(..., min_length=64, max_length=64)
     statement_period: str = Field(..., min_length=4, max_length=20)
+    balance_impact_mode: BalanceImpactMode = "auto"
     transactions: list[StatementTransactionItem] = Field(..., min_length=1)
 
     @model_validator(mode="after")
@@ -38,5 +41,7 @@ class StatementImportResponse(BaseModel):
     statement_period: str
     records_imported: int
     records_skipped: int
+    balance_updated_count: int = 0
+    historical_count: int = 0
     status: str
     imported_at: datetime

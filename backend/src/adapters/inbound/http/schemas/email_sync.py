@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from src.adapters.outbound.persistence.balance import BalanceImpactMode
+
 CURRENT_TERMS_VERSION = "v1.0"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -73,6 +75,8 @@ class EmailSyncConfigResponse(BaseModel):
 class TriggerEmailSyncRequest(BaseModel):
     lookback_days: int | None = Field(default=None, ge=1, le=30)
     sender_emails: list[str] | None = Field(default=None, max_length=30)
+    balance_impact_mode: BalanceImpactMode = "auto"
+    force_rescan: bool = False
 
 
 SyncItemStatus = Literal[
@@ -94,6 +98,7 @@ class SyncedTransactionItem(BaseModel):
 
 class TriggerEmailSyncResponse(BaseModel):
     checked: int
+    already_processed: int = 0
     imported: int
     internal_transfers: int = 0
     duplicates: int

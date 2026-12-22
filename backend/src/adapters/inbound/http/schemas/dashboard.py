@@ -55,3 +55,10 @@ class DashboardSummaryResponse(BaseModel):
     goals: list[GoalProgressItem]
     alerts: list[AlertItem]
     expenses_by_category: list[CategoryBreakdownItem]
+
+
+class CashflowSeriesResponse(BaseModel):
+    labels: list[str]
+    income: list[float]
+    expense: list[float]
+    has_data: bool

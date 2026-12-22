@@ -3,6 +3,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import type {
+  BalanceImpactMode,
   EmailSenderRule,
   EmailSyncConfig,
   EmailSyncRunResponse,
@@ -100,6 +101,8 @@ export class EmailSyncComponent {
   readonly termsChecked = signal(false);
   readonly showPrivacyDetails = signal(false);
   syncLookbackDays = 7;
+  syncBalanceMode: BalanceImpactMode = 'auto';
+  forceRescan = false;
 
   // Formulario de nuevo remitente
   newSenderEmail = '';
@@ -389,7 +392,9 @@ export class EmailSyncComponent {
       selectedEmails.length < totalConfigured ? selectedEmails : undefined;
 
     this.syncing.set(true);
-    this.api.triggerEmailSync(this.syncLookbackDays, senderFilter).subscribe({
+    this.api
+      .triggerEmailSync(this.syncLookbackDays, senderFilter, this.syncBalanceMode, this.forceRescan)
+      .subscribe({
       next: (res) => {
         this.syncing.set(false);
         this.resultFilter.set('all');
@@ -411,11 +416,15 @@ export class EmailSyncComponent {
           this.toast.success(
             `Se guardaron ${res.imported} movimiento(s) nuevo(s) desde Gmail (${res.duplicates} duplicado(s), ${res.ignored} omitido(s)).`,
           );
+        } else if (res.checked === 0 && (res.already_processed ?? 0) > 0) {
+          this.toast.success(
+            `Sin correos nuevos (${res.already_processed} correo(s) en este rango ya habían sido revisados antes). Activa "Re-escanear ya revisados" para volver a analizarlos.`,
+          );
         } else if (res.checked === 0) {
-          this.toast.success('No se encontraron correos nuevos para los remitentes configurados.');
+          this.toast.success('No se encontraron correos en Gmail para los remitentes y días elegidos.');
         } else {
           this.toast.success(
-            `Revisión completada: ${res.checked} correo(s) nuevo(s), sin movimientos por agregar (${res.duplicates} duplicado(s), ${res.ignored} omitido(s)).`,
+            `Revisión completada: ${res.checked} correo(s) analizado(s), sin movimientos nuevos (${res.duplicates} duplicado(s), ${res.ignored} omitido(s)).`,
           );
         }
       },

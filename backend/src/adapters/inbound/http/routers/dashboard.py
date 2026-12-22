@@ -1,8 +1,8 @@
 import calendar
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, or_, select
@@ -12,6 +12,7 @@ from src.adapters.inbound.http.auth import get_current_user
 from src.adapters.inbound.http.schemas.dashboard import (
     AlertItem,
     BudgetStatusItem,
+    CashflowSeriesResponse,
     CategoryBreakdownItem,
     DashboardSummaryResponse,
     GoalProgressItem,
@@ -389,4 +390,161 @@ def get_dashboard_summary(
         goals=goal_items,
         alerts=alerts,
         expenses_by_category=expenses_by_category,
+    )
+
+
+_MONTH_SHORT_ES = (
+    "",
+    "ene",
+    "feb",
+    "mar",
+    "abr",
+    "may",
+    "jun",
+    "jul",
+    "ago",
+    "sep",
+    "oct",
+    "nov",
+    "dic",
+)
+_PERIOD_CONFIG: dict[str, tuple[int, Literal["day", "week", "month"]]] = {
+    "30D": (29, "day"),
+    "3M": (89, "week"),
+    "6M": (179, "month"),
+    "1A": (364, "month"),
+}
+
+
+def _bucket_key(d: date, bucket: Literal["day", "week", "month"]) -> str:
+    if bucket == "day":
+        return d.isoformat()
+    if bucket == "month":
+        return d.strftime("%Y-%m")
+    monday = d - timedelta(days=d.weekday())
+    return monday.isoformat()
+
+
+def _bucket_label(key: str, bucket: Literal["day", "week", "month"]) -> str:
+    if bucket == "month":
+        year, month = map(int, key.split("-"))
+        return f"{_MONTH_SHORT_ES[month]} {str(year)[-2:]}"
+    d = date.fromisoformat(key)
+    return f"{d.day:02d} {_MONTH_SHORT_ES[d.month]}"
+
+
+@router.get("/cashflow", response_model=CashflowSeriesResponse)
+def get_dashboard_cashflow(
+    current_user: Annotated[UserModel, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    period: Literal["30D", "3M", "6M", "1A", "ALL"] = Query(default="6M"),
+    month_year: str | None = Query(
+        default=None, pattern=r"^(all|\d{4}-(0[1-9]|1[0-2]))$"
+    ),
+    bank_id: uuid.UUID | None = Query(default=None),
+    account_id: uuid.UUID | None = Query(default=None),
+) -> CashflowSeriesResponse:
+    """Serie histórica de ingresos vs. gastos calculada directamente en BD (sin límite de filas)."""
+    scope_conditions, empty_scope = _build_scope_conditions(
+        db, current_user.id, bank_id, account_id
+    )
+    if empty_scope:
+        return CashflowSeriesResponse(labels=[], income=[], expense=[], has_data=False)
+
+    today = date.today()
+    is_specific_month = bool(month_year and month_year != "all")
+    if is_specific_month and month_year is not None:
+        _, month_end, _ = _month_bounds(month_year)
+        end_date = month_end
+    else:
+        end_date = today
+
+    base_stmt = select(
+        TransactionModel.transaction_date,
+        TransactionModel.transaction_type,
+        TransactionModel.amount,
+    ).where(
+        TransactionModel.user_id == current_user.id,
+        TransactionModel.transaction_type.in_(
+            [TransactionType.INCOME, TransactionType.EXPENSE]
+        ),
+        *scope_conditions,
+    )
+
+    if period == "ALL":
+        if is_specific_month:
+            base_stmt = base_stmt.where(TransactionModel.transaction_date <= end_date)
+        rows = list(db.execute(base_stmt).all())
+        if not rows:
+            return CashflowSeriesResponse(
+                labels=[], income=[], expense=[], has_data=False
+            )
+
+        min_d = min(r[0] for r in rows)
+        max_d = max(r[0] for r in rows)
+        keys: list[str] = []
+        y, m = min_d.year, min_d.month
+        while (y < max_d.year) or (y == max_d.year and m <= max_d.month):
+            keys.append(f"{y:04d}-{m:02d}")
+            m += 1
+            if m > 12:
+                m = 1
+                y += 1
+
+        income_map = {k: Decimal("0.00") for k in keys}
+        expense_map = {k: Decimal("0.00") for k in keys}
+        for tx_date, tx_type, amount in rows:
+            key = _bucket_key(tx_date, "month")
+            if key in income_map:
+                if tx_type == TransactionType.INCOME:
+                    income_map[key] += amount
+                else:
+                    expense_map[key] += amount
+
+        return CashflowSeriesResponse(
+            labels=[_bucket_label(k, "month") for k in keys],
+            income=[float(_q2(income_map[k])) for k in keys],
+            expense=[float(_q2(expense_map[k])) for k in keys],
+            has_data=True,
+        )
+
+    days, bucket = _PERIOD_CONFIG[period]
+    if bucket == "month" and not is_specific_month:
+        # Incluir el mes calendario completo actual para evitar recortes por zona horaria
+        _, end_date, _ = _month_bounds(today.strftime("%Y-%m"))
+    start_date = end_date - timedelta(days=days)
+    rows = list(
+        db.execute(
+            base_stmt.where(
+                TransactionModel.transaction_date >= start_date,
+                TransactionModel.transaction_date <= end_date,
+            )
+        ).all()
+    )
+
+    keys = []
+    cursor = start_date
+    while cursor <= end_date:
+        k = _bucket_key(cursor, bucket)
+        if not keys or keys[-1] != k:
+            keys.append(k)
+        cursor += timedelta(days=1)
+
+    income_map = {k: Decimal("0.00") for k in keys}
+    expense_map = {k: Decimal("0.00") for k in keys}
+    has_data = False
+    for tx_date, tx_type, amount in rows:
+        key = _bucket_key(tx_date, bucket)
+        if key in income_map:
+            if tx_type == TransactionType.INCOME:
+                income_map[key] += amount
+            else:
+                expense_map[key] += amount
+            has_data = True
+
+    return CashflowSeriesResponse(
+        labels=[_bucket_label(k, bucket) for k in keys],
+        income=[float(_q2(income_map[k])) for k in keys],
+        expense=[float(_q2(expense_map[k])) for k in keys],
+        has_data=has_data,
     )

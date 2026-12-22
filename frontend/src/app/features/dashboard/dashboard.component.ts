@@ -1,13 +1,13 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import type { DashboardSummary, FinancialAccount } from '../../core/models/financial.models';
+import type { CashflowSeries, DashboardSummary, FinancialAccount } from '../../core/models/financial.models';
 import { FinancialApiService } from '../../core/services/financial-api.service';
 import { FinanceStore } from '../../core/state/finance.store';
 import { BalanceVisibilityService } from '../../core/ui/balance-visibility.service';
 import { ToastService } from '../../core/ui/toast.service';
 import { errorDetail, formatMoney } from '../../core/utils/format';
-import { PERIODS, Period, buildIncomeExpenseSeries } from '../../core/utils/time-series';
+import { PERIODS, Period } from '../../core/utils/time-series';
 import { BarChartComponent, BarSeries } from '../../shared/components/charts/bar-chart.component';
 import { ChartToken } from '../../shared/components/charts/chart-theme.service';
 import { DoughnutChartComponent } from '../../shared/components/charts/doughnut-chart.component';
@@ -126,52 +126,23 @@ export class DashboardComponent {
 
   readonly net = computed(() => Number(this.summary()?.net_cash_flow ?? 0));
   readonly period = signal<Period>('6M');
-
-  readonly filteredTransactions = computed(() => {
-    const txs = this.store.transactions();
-    const accId = this.selectedAccountId();
-    const bankId = this.selectedBankId();
-
-    if (!accId && !bankId) return txs;
-
-    if (accId) {
-      const linkedCardIds = new Set(
-        this.store
-          .cards()
-          .filter((c) => c.linked_account_id === accId)
-          .map((c) => c.id),
-      );
-      return txs.filter(
-        (tx) => tx.account_id === accId || (tx.card_id !== null && linkedCardIds.has(tx.card_id)),
-      );
-    }
-
-    const bankAccountIds = new Set(
-      this.store
-        .accounts()
-        .filter((a) => a.bank_id === bankId)
-        .map((a) => a.id),
-    );
-    const bankCardIds = new Set(
-      this.store
-        .cards()
-        .filter((c) => c.bank_id === bankId)
-        .map((c) => c.id),
-    );
-    return txs.filter(
-      (tx) =>
-        (tx.account_id !== null && bankAccountIds.has(tx.account_id)) ||
-        (tx.card_id !== null && bankCardIds.has(tx.card_id)),
-    );
+  readonly cashflowLoading = signal(false);
+  readonly cashflow = signal<CashflowSeries>({
+    labels: [],
+    income: [],
+    expense: [],
+    has_data: false,
   });
 
-  readonly evolution = computed(() =>
-    buildIncomeExpenseSeries(
-      this.filteredTransactions(),
-      this.period(),
-      this.selectedMonth() || null,
-    ),
-  );
+  readonly evolution = computed(() => {
+    const cf = this.cashflow();
+    return {
+      labels: cf.labels,
+      income: cf.income,
+      expense: cf.expense,
+      hasData: cf.has_data,
+    };
+  });
   readonly evolutionSeries = computed<LineSeries[]>(() => {
     const e = this.evolution();
     return [
@@ -239,6 +210,34 @@ export class DashboardComponent {
           error: (err) => {
             this.summaryLoading.set(false);
             this.toast.error(errorDetail(err, 'Error al cargar el dashboard'));
+          },
+        });
+
+      onCleanup(() => sub.unsubscribe());
+    });
+
+    effect((onCleanup) => {
+      const period = this.period();
+      const month = this.selectedMonth();
+      const bankId = this.selectedBankId();
+      const accountId = this.selectedAccountId();
+      this.store.transactions();
+
+      const queryMonth = month || 'all';
+      this.cashflowLoading.set(true);
+
+      const sub = this.api
+        .getDashboardCashflow(period, queryMonth, {
+          bankId: bankId || null,
+          accountId: accountId || null,
+        })
+        .subscribe({
+          next: (res) => {
+            this.cashflow.set(res);
+            this.cashflowLoading.set(false);
+          },
+          error: () => {
+            this.cashflowLoading.set(false);
           },
         });
 

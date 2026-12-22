@@ -61,6 +61,9 @@ export class AccountsComponent {
   accType: AccountType = 'savings';
   accMask = '';
   accBalance = 0;
+  accBalanceAsOfDate = new Date().toISOString().slice(0, 10);
+  private accOriginalBalance: number | null = null;
+  private accOriginalAsOfDate: string | null = null;
 
   cardBankId = '';
   cardName = '';
@@ -127,6 +130,9 @@ export class AccountsComponent {
     this.accType = acc.account_type;
     this.accMask = acc.masked_number;
     this.accBalance = Number(acc.current_balance);
+    this.accOriginalBalance = Number(acc.current_balance);
+    this.accBalanceAsOfDate = acc.balance_as_of_date ?? '';
+    this.accOriginalAsOfDate = acc.balance_as_of_date ?? '';
     this.dialog.set('account');
   }
 
@@ -154,12 +160,28 @@ export class AccountsComponent {
   saveAccount(): void {
     if (!this.accBankId || !this.accName.trim()) return;
     const id = this.editingId();
+    const balanceNum = Number(this.accBalance);
+    const today = new Date().toISOString().slice(0, 10);
+    // Si al editar cambia el saldo y no tocó manualmente la fecha de referencia, actualizarla a hoy
+    let asOfDate: string | null = this.accBalanceAsOfDate || null;
+    if (
+      id &&
+      this.accOriginalBalance !== null &&
+      balanceNum !== this.accOriginalBalance &&
+      this.accBalanceAsOfDate === (this.accOriginalAsOfDate ?? '')
+    ) {
+      asOfDate = today;
+    } else if (!id && !asOfDate) {
+      asOfDate = today;
+    }
+
     const payload = {
       bank_id: this.accBankId,
       name: this.accName,
       account_type: this.accType,
       masked_number: this.accMask,
-      current_balance: Number(this.accBalance),
+      current_balance: balanceNum,
+      balance_as_of_date: asOfDate,
     };
     this.run(
       id ? this.api.updateAccount(id, payload) : this.api.createAccount(payload),
@@ -248,6 +270,9 @@ export class AccountsComponent {
     this.accType = 'savings';
     this.accMask = '';
     this.accBalance = 0;
+    this.accBalanceAsOfDate = new Date().toISOString().slice(0, 10);
+    this.accOriginalBalance = null;
+    this.accOriginalAsOfDate = null;
     this.cardBankId = '';
     this.cardName = '';
     this.cardType = 'credit';

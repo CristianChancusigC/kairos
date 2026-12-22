@@ -304,6 +304,8 @@ def trigger_email_sync(
             ai_provider,
             lookback_days=payload.lookback_days if payload else None,
             sender_emails=payload.sender_emails if payload else None,
+            balance_impact_mode=payload.balance_impact_mode if payload else "auto",
+            force_rescan=payload.force_rescan if payload else False,
         )
     except ValueError as exc:
         raise HTTPException(
@@ -328,6 +330,7 @@ def trigger_email_sync(
 
     return TriggerEmailSyncResponse(
         checked=summary.checked,
+        already_processed=summary.already_processed,
         imported=summary.imported,
         internal_transfers=summary.internal_transfers,
         duplicates=summary.duplicates,

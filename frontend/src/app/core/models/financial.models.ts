@@ -22,6 +22,7 @@ export interface BankCreate {
 }
 
 export type AccountType = 'checking' | 'savings' | 'investment' | 'cash' | 'other';
+export type BalanceImpactMode = 'auto' | 'all' | 'none';
 
 export interface FinancialAccount {
   id: string;
@@ -31,6 +32,7 @@ export interface FinancialAccount {
   masked_number: string;
   purpose: string | null;
   current_balance: string;
+  balance_as_of_date?: string | null;
   is_active: boolean;
 }
 
@@ -41,6 +43,7 @@ export interface AccountCreate {
   masked_number: string;
   purpose?: string | null;
   current_balance: number;
+  balance_as_of_date?: string | null;
 }
 
 export type CardType = 'credit' | 'debit';
@@ -83,6 +86,7 @@ export interface Transaction {
   currency: string;
   transaction_type: 'income' | 'expense' | 'transfer_in' | 'transfer_out';
   source: string;
+  affects_balance?: boolean;
   notes: string | null;
 }
 
@@ -94,6 +98,7 @@ export interface TransactionCreate {
   amount: number;
   currency: string;
   transaction_type: 'income' | 'expense';
+  affects_balance?: boolean;
   notes?: string | null;
 }
 
@@ -187,6 +192,13 @@ export interface DashboardSummary {
   expenses_by_category: CategoryBreakdownItem[];
 }
 
+export interface CashflowSeries {
+  labels: string[];
+  income: number[];
+  expense: number[];
+  has_data: boolean;
+}
+
 export interface AutoCategorizeResponse {
   processed: number;
   categorized: number;
@@ -272,6 +284,7 @@ export interface SyncedTransactionItem {
 
 export interface EmailSyncRunResponse {
   checked: number;
+  already_processed?: number;
   imported: number;
   internal_transfers?: number;
   duplicates: number;
