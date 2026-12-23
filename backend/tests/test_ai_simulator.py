@@ -5,13 +5,16 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
+from src.adapters.inbound.http.routers import ai as ai_router
 from src.adapters.inbound.http.routers.ai import (
     AutoCategorizeRequest,
+    PurchaseSimulationRequest,
     StatementAIParseRequest,
     _evaluate_purchase_risk,
     _months_diff,
     auto_categorize_transactions,
     parse_statement_with_ai,
+    simulate_purchase,
 )
 from src.adapters.outbound.ai.provider_adapter import OpenAICompatibleAIAdapter
 
@@ -174,3 +177,111 @@ def test_auto_categorize_rejects_inverted_date_range():
             ),
         )
     assert exc.value.status_code == 400
+
+
+def test_simulate_purchase_consumes_ai_quota(monkeypatch):
+    consumed = []
+
+    def fake_consume(db, user_id, unlimited):
+        consumed.append((user_id, unlimited))
+        return {"enabled": True, "unlimited": False, "limit": 5, "remaining": 4}
+
+    monkeypatch.setattr(ai_router, "consume_ai_quota", fake_consume)
+    monkeypatch.setattr(
+        ai_router,
+        "_compute_simulation_baseline",
+        lambda db, uid: {
+            "total_balance": Decimal("1500.00"),
+            "reference_income": Decimal("1200.00"),
+            "reference_expenses": Decimal("800.00"),
+            "reference_net_flow": Decimal("400.00"),
+            "reference_basis": "Promedio últimos 3 meses",
+            "months_analyzed": 3,
+            "current_month": "2026-12",
+            "current_month_income": Decimal("0.00"),
+            "current_month_expenses": Decimal("0.00"),
+        },
+    )
+
+    class StubAI:
+        def advise_purchase(self, ctx):
+            return "Compra viable."
+
+    res = simulate_purchase(
+        payload=PurchaseSimulationRequest(
+            item_name="Celular", amount=Decimal("250.00"), installments=1, month_year="2026-12"
+        ),
+        current_user=SimpleNamespace(id="u1", ai_unlimited=False),
+        db=SimpleNamespace(),
+        ai_provider=StubAI(),
+    )
+
+    assert consumed == [("u1", False)]
+    assert res.remaining_today == 4
+    assert res.daily_limit == 5
+
+
+def test_auto_categorize_consumes_ai_quota_only_when_pending_exist(monkeypatch):
+    consumed = []
+
+    def fake_consume(db, user_id, unlimited):
+        consumed.append((user_id, unlimited))
+        return {"enabled": True, "unlimited": False, "limit": 5, "remaining": 3}
+
+    monkeypatch.setattr(ai_router, "consume_ai_quota", fake_consume)
+
+    class _ScalarsResult:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def all(self):
+            return self._rows
+
+    cat = SimpleNamespace(id="cat-1", name="Alimentación")
+    tx = SimpleNamespace(id="tx-1", description="Supermaxi", category_id=None)
+
+    class FakeDB:
+        def __init__(self, pending_count):
+            self.pending_count = pending_count
+            self.scalars_calls = 0
+            self.committed = False
+
+        def scalars(self, _stmt):
+            self.scalars_calls += 1
+            if self.scalars_calls == 1:
+                return _ScalarsResult([cat])
+            return _ScalarsResult([tx])
+
+        def scalar(self, _stmt):
+            return self.pending_count
+
+        def commit(self):
+            self.committed = True
+
+    class StubAI:
+        def categorize_batch(self, transactions, categories):
+            return {"tx-1": "Alimentación"}
+
+    # Sin pendientes -> NO consume cuota
+    res_empty = auto_categorize_transactions(
+        current_user=SimpleNamespace(id="u1", ai_unlimited=False),
+        db=FakeDB(pending_count=0),
+        ai_provider=StubAI(),
+        payload=AutoCategorizeRequest(),
+    )
+    assert res_empty.processed == 0
+    assert consumed == []
+
+    # Con pendientes -> SÍ consume cuota y devuelve remaining_today / daily_limit
+    db_with_tx = FakeDB(pending_count=1)
+    res_ok = auto_categorize_transactions(
+        current_user=SimpleNamespace(id="u1", ai_unlimited=False),
+        db=db_with_tx,
+        ai_provider=StubAI(),
+        payload=AutoCategorizeRequest(),
+    )
+    assert consumed == [("u1", False)]
+    assert res_ok.categorized == 1
+    assert res_ok.remaining_today == 3
+    assert res_ok.daily_limit == 5
+    assert db_with_tx.committed is True

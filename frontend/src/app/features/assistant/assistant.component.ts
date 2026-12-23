@@ -81,12 +81,12 @@ export class AssistantComponent {
     return `Movimientos sin categoría del ${from} al ${to}.`;
   }
 
-  readonly currentMonth = new Date().toISOString().slice(0, 7);
+  readonly currentMonth = localTodayIso().slice(0, 7);
   simItem = '';
   simAmount: number | null = null;
   simPaymentMode: 'cash' | 'installments' = 'cash';
   simInstallments = 3;
-  simMonth = '';
+  simMonth = this.currentMonth;
   readonly simulating = signal(false);
   readonly simResult = signal<PurchaseSimulationResponse | null>(null);
   readonly simLabels = computed(() => {
@@ -135,6 +135,7 @@ export class AssistantComponent {
   }
 
   runAutoCategorize(): void {
+    if (this.isQuotaExceeded()) return;
     const mode = this.catRangeMode();
     const startDate = mode === 'all' ? null : this.catStartDate || null;
     const endDate = mode === 'all' ? null : this.catEndDate || null;
@@ -148,6 +149,8 @@ export class AssistantComponent {
     this.api.autoCategorize({ startDate, endDate, limit: 200 }).subscribe({
       next: (res) => {
         this.catResult.set(res);
+        if (res.remaining_today !== undefined) this.remainingToday.set(res.remaining_today);
+        if (res.daily_limit !== undefined) this.dailyLimit.set(res.daily_limit);
         this.categorizing.set(false);
         if (res.processed === 0) {
           this.toast.success('No hay movimientos sin categoría en el rango elegido.');
@@ -159,6 +162,7 @@ export class AssistantComponent {
         }
       },
       error: (err) => {
+        if (err?.status === 429) this.remainingToday.set(0);
         this.toast.error(errorDetail(err, 'Error al auto-categorizar'));
         this.categorizing.set(false);
       },
@@ -167,7 +171,7 @@ export class AssistantComponent {
 
   setSimOffsetMonths(offset: number): void {
     if (offset <= 0) {
-      this.simMonth = '';
+      this.simMonth = this.currentMonth;
       return;
     }
     const now = new Date();
@@ -176,7 +180,7 @@ export class AssistantComponent {
   }
 
   runSimulation(): void {
-    if (!this.simItem.trim() || !this.simAmount || this.simAmount <= 0) return;
+    if (this.isQuotaExceeded() || !this.simItem.trim() || !this.simAmount || this.simAmount <= 0) return;
     const installments =
       this.simPaymentMode === 'installments' ? Math.max(2, Math.min(36, this.simInstallments || 2)) : 1;
     this.simulating.set(true);
@@ -191,9 +195,12 @@ export class AssistantComponent {
       .subscribe({
         next: (res) => {
           this.simResult.set(res);
+          if (res.remaining_today !== undefined) this.remainingToday.set(res.remaining_today);
+          if (res.daily_limit !== undefined) this.dailyLimit.set(res.daily_limit);
           this.simulating.set(false);
         },
         error: (err) => {
+          if (err?.status === 429) this.remainingToday.set(0);
           this.toast.error(errorDetail(err, 'Error al simular la compra'));
           this.simulating.set(false);
         },

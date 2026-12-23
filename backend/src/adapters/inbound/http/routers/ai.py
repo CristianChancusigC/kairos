@@ -49,6 +49,8 @@ class AutoCategorizeResponse(BaseModel):
     categorized: int
     uncategorized: int
     remaining_uncategorized: int = 0
+    remaining_today: int | None = None
+    daily_limit: int | None = None
 
 
 @router.post("/categorize", response_model=AutoCategorizeResponse)
@@ -115,6 +117,10 @@ def auto_categorize_transactions(
         ).all()
     )
 
+    quota = consume_ai_quota(
+        db, str(current_user.id), bool(getattr(current_user, "ai_unlimited", False))
+    )
+
     cat_by_name = {c.name: c.id for c in categories}
     batch_input = [{"id": str(tx.id), "description": tx.description} for tx in pending_txs]
 
@@ -142,6 +148,8 @@ def auto_categorize_transactions(
         categorized=categorized,
         uncategorized=len(pending_txs) - categorized,
         remaining_uncategorized=max(total_matching - len(pending_txs), 0),
+        remaining_today=quota["remaining"],
+        daily_limit=quota["limit"],
     )
 
 
@@ -388,6 +396,8 @@ class PurchaseSimulationResponse(BaseModel):
     planned_purchase_month: str = ""
     months_until_purchase: int = 0
     projected_balance_at_purchase: Decimal = Decimal("0.00")
+    remaining_today: int | None = None
+    daily_limit: int | None = None
 
 
 class ChatHistoryItem(BaseModel):
@@ -480,6 +490,10 @@ def simulate_purchase(
             detail="El mes planeado de compra debe ser el mes actual o un mes futuro.",
         )
 
+    quota = consume_ai_quota(
+        db, str(current_user.id), bool(getattr(current_user, "ai_unlimited", False))
+    )
+
     total_balance: Decimal = baseline["total_balance"]
     ref_income: Decimal = baseline["reference_income"]
     ref_expenses: Decimal = baseline["reference_expenses"]
@@ -547,6 +561,8 @@ def simulate_purchase(
         planned_purchase_month=planned_month,
         months_until_purchase=months_until,
         projected_balance_at_purchase=projected_balance_at_purchase,
+        remaining_today=quota["remaining"],
+        daily_limit=quota["limit"],
     )
 
 

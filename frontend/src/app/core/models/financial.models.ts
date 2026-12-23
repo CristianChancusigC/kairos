@@ -235,6 +235,8 @@ export interface AutoCategorizeResponse {
   categorized: number;
   uncategorized: number;
   remaining_uncategorized?: number;
+  remaining_today?: number | null;
+  daily_limit?: number | null;
 }
 
 export interface PurchaseSimulationRequest {
@@ -262,6 +264,8 @@ export interface PurchaseSimulationResponse {
   planned_purchase_month?: string;
   months_until_purchase?: number;
   projected_balance_at_purchase?: string;
+  remaining_today?: number | null;
+  daily_limit?: number | null;
 }
 
 export interface ChatHistoryItem {
