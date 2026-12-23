@@ -104,7 +104,8 @@ export class EmailSyncComponent {
   syncBalanceMode: BalanceImpactMode = 'auto';
   forceRescan = false;
 
-  // Formulario de nuevo remitente
+  // Modal de nuevo remitente
+  readonly addSenderOpen = signal(false);
   newSenderEmail = '';
   newSenderLabel = '';
   readonly selectedBankId = signal('');
@@ -450,7 +451,7 @@ export class EmailSyncComponent {
       case 'imported':
         return { label: 'Guardado', css: 'bg-gain/15 text-gain' };
       case 'internal_transfer':
-        return { label: 'Transferencia interna', css: 'bg-brand/15 text-brand' };
+        return { label: 'Entre mis cuentas', css: 'bg-brand/15 text-brand' };
       case 'duplicate':
         return { label: 'Duplicado', css: 'bg-caution/15 text-caution' };
       case 'ignored':
@@ -518,6 +519,18 @@ export class EmailSyncComponent {
     });
   }
 
+  openAddSender(): void {
+    this.newSenderEmail = '';
+    this.newSenderLabel = '';
+    this.selectedBankId.set('');
+    this.newSenderTarget = '';
+    this.addSenderOpen.set(true);
+  }
+
+  closeAddSender(): void {
+    this.addSenderOpen.set(false);
+  }
+
   addSender(): void {
     const cfg = this.config();
     if (!cfg || this.savingSenders()) return;
@@ -545,6 +558,7 @@ export class EmailSyncComponent {
       this.newSenderEmail = '';
       this.newSenderLabel = '';
       this.newSenderTarget = '';
+      this.addSenderOpen.set(false);
     });
   }
 

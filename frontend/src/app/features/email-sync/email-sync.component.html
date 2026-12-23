@@ -1,30 +1,238 @@
 <div class="flex flex-col gap-6">
   @if (loading()) {
-    <app-skeleton [rows]="1" [height]="160" />
+    <app-skeleton [rows]="1" [height]="140" />
     <app-skeleton [rows]="1" [height]="180" />
   } @else if (config(); as cfg) {
-    <!-- 1. Estado de conexión y acciones principales -->
-    <section class="card flex flex-col gap-4">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div>
+    @if (!cfg.google_configured) {
+      <div class="rounded-xl border border-caution/40 bg-caution/10 px-4 py-3 text-xs text-caution" role="alert">
+        Faltan variables de Google OAuth en el backend (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `EMAIL_TOKEN_ENCRYPTION_KEY`).
+      </div>
+    }
+
+    @if (cfg.last_error) {
+      <div class="rounded-xl border border-loss/40 bg-loss/10 px-4 py-3 text-xs text-loss" role="alert">
+        {{ cfg.last_error }}
+      </div>
+    }
+
+    <!-- CAJA DE BÚSQUEDA (principal cuando Gmail está conectado) -->
+    @if (cfg.status === 'connected') {
+      <section class="card flex flex-col gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-2.5">
-            <h2 class="text-base font-bold">Seguimiento de correo (Gmail)</h2>
-            <span
-              class="rounded-full border px-2.5 py-0.5 text-xs font-semibold"
-              [class]="statusBadge().css"
-            >
-              {{ statusBadge().label }}
-            </span>
+            <h2 class="text-base font-bold">Buscar movimientos</h2>
+            @if (cfg.sender_rules.length > 0) {
+              <span class="money rounded-full bg-canvas px-2.5 py-0.5 text-xs font-medium text-muted border border-line">
+                {{ selectedSyncSenderList().length }} de {{ cfg.sender_rules.length }} remitentes
+              </span>
+            }
           </div>
-          <p class="mt-1 text-sm text-muted">
-            Detecta consumos desde correos bancarios autorizados sin esperar al estado de cuenta mensual.
-          </p>
+          @if (cfg.last_sync_at) {
+            <span class="money text-xs text-muted">
+              Última: {{ cfg.last_sync_at | date: 'dd/MM/yyyy HH:mm' }}
+            </span>
+          }
+        </div>
+
+        <div class="flex flex-wrap items-end gap-3">
+          <div>
+            <label class="field-label" for="sync-days">Rango</label>
+            <select
+              id="sync-days"
+              class="field !w-auto"
+              [(ngModel)]="syncLookbackDays"
+              [disabled]="syncing()"
+            >
+              <option [ngValue]="7">Últimos 7 días</option>
+              <option [ngValue]="15">Últimos 15 días</option>
+              <option [ngValue]="30">Últimos 30 días</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="field-label" for="sync-balance">Saldo</label>
+            <select
+              id="sync-balance"
+              class="field !w-auto"
+              [(ngModel)]="syncBalanceMode"
+              [disabled]="syncing()"
+            >
+              <option value="auto">Automático</option>
+              <option value="none">Solo historial</option>
+              <option value="all">Aplicar al saldo</option>
+            </select>
+          </div>
+
+          <label class="mb-2 flex cursor-pointer items-center gap-2 text-xs text-muted hover:text-fg">
+            <input
+              type="checkbox"
+              class="h-4 w-4 accent-[var(--color-primary)]"
+              [(ngModel)]="forceRescan"
+              [disabled]="syncing()"
+            />
+            <span>Re-escanear revisados</span>
+          </label>
+
+          <button
+            type="button"
+            class="btn btn-primary ml-auto px-5"
+            [disabled]="!canSyncNow()"
+            (click)="syncNow()"
+          >
+            @if (syncing()) {
+              Buscando...
+            } @else if (cfg.sender_rules.length > 0 && selectedSyncSenderList().length < cfg.sender_rules.length) {
+              Buscar movimientos ({{ selectedSyncSenderList().length }})
+            } @else {
+              Buscar movimientos
+            }
+          </button>
+        </div>
+
+        @if (cfg.sender_rules.length === 0) {
+          <p class="text-xs text-caution">Agrega al menos un remitente abajo para buscar.</p>
+        } @else if (selectedSyncSenderList().length === 0) {
+          <p class="text-xs text-caution">Activa al menos un remitente abajo para buscar.</p>
+        }
+
+        @if (lastSyncResult(); as res) {
+          <div class="rounded-xl border border-line bg-canvas p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="text-sm font-bold">Resultados</h3>
+                @if ((res.already_processed ?? 0) > 0) {
+                  <span class="money text-xs text-muted">
+                    · {{ res.already_processed }} ya revisado(s) antes
+                  </span>
+                }
+              </div>
+              <div class="money flex flex-wrap gap-1.5 text-xs" role="group" aria-label="Filtrar resultados">
+                <button
+                  type="button"
+                  class="rounded-full border px-2.5 py-0.5 font-medium transition"
+                  [class]="resultFilter() === 'all' ? 'border-brand bg-brand/15 text-brand' : 'border-line bg-surface text-muted hover:text-fg'"
+                  (click)="setResultFilter('all')"
+                >
+                  Todos ({{ res.checked }})
+                </button>
+                <button
+                  type="button"
+                  class="rounded-full border px-2.5 py-0.5 font-semibold transition"
+                  [class]="resultFilter() === 'saved' ? 'border-gain bg-gain/20 text-gain' : 'border-transparent bg-gain/10 text-gain hover:border-gain/40'"
+                  (click)="setResultFilter('saved')"
+                >
+                  Guardados ({{ res.imported }})
+                </button>
+                <button
+                  type="button"
+                  class="rounded-full border px-2.5 py-0.5 font-semibold transition"
+                  [class]="resultFilter() === 'duplicate' ? 'border-caution bg-caution/20 text-caution' : 'border-transparent bg-caution/10 text-caution hover:border-caution/40'"
+                  (click)="setResultFilter('duplicate')"
+                >
+                  Duplicados ({{ res.duplicates }})
+                </button>
+                <button
+                  type="button"
+                  class="rounded-full border px-2.5 py-0.5 font-medium transition"
+                  [class]="resultFilter() === 'ignored' ? 'border-brand bg-brand/15 text-fg' : 'border-line bg-surface text-muted hover:text-fg'"
+                  (click)="setResultFilter('ignored')"
+                >
+                  Omitidos ({{ res.ignored }})
+                </button>
+                @if (res.errors > 0) {
+                  <button
+                    type="button"
+                    class="rounded-full border px-2.5 py-0.5 font-semibold transition"
+                    [class]="resultFilter() === 'error' ? 'border-loss bg-loss/20 text-loss' : 'border-transparent bg-loss/10 text-loss hover:border-loss/40'"
+                    (click)="setResultFilter('error')"
+                  >
+                    Errores ({{ res.errors }})
+                  </button>
+                }
+              </div>
+            </div>
+
+            @if (filteredResultItems().length > 0) {
+              <ul class="mt-3 divide-y divide-line/60 rounded-xl border border-line bg-surface">
+                @for (it of pagedResultItems(); track $index) {
+                  <li class="flex flex-wrap items-start justify-between gap-2 px-3 py-2.5 text-xs">
+                    <div class="min-w-0 flex-1">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span
+                          class="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                          [class]="itemStatusBadge(it.status).css"
+                        >
+                          {{ itemStatusBadge(it.status).label }}
+                        </span>
+                        <span class="money text-muted">{{ it.transaction_date }}</span>
+                        <span class="font-semibold text-fg">{{ it.description }}</span>
+                        @if (it.target_name) {
+                          <span class="rounded-full bg-canvas px-2 py-0.5 text-[11px] text-muted">{{ it.target_name }}</span>
+                        }
+                        @if (it.method === 'llm') {
+                          <span class="rounded-full bg-assistant/10 px-1.5 py-0.5 text-[10px] font-medium text-assistant">IA</span>
+                        }
+                      </div>
+                      @if (it.reason && it.status !== 'imported') {
+                        <p class="mt-1 text-[11px] text-muted">{{ it.reason }}</p>
+                      }
+                    </div>
+                    @if (it.amount !== null) {
+                      <span
+                        class="money shrink-0 font-bold"
+                        [class]="it.status === 'internal_transfer' ? 'text-brand' : (it.transaction_type === 'income' ? 'text-gain' : 'text-loss')"
+                      >
+                        @if (it.status === 'internal_transfer') {
+                          ⇄ {{ money(it.amount) }}
+                        } @else {
+                          {{ it.transaction_type === 'income' ? '+' : '-' }}{{ money(it.amount) }}
+                        }
+                      </span>
+                    }
+                  </li>
+                }
+              </ul>
+
+              @if (totalResultPages() > 1) {
+                <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+                  <span class="money">{{ resultRangeLabel() }}</span>
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" class="btn !px-2.5 !py-1 text-xs" [disabled]="resultPage() <= 1" (click)="prevResultPage()">
+                      Anterior
+                    </button>
+                    <span class="money px-1.5 font-medium text-fg">{{ resultPage() }} / {{ totalResultPages() }}</span>
+                    <button type="button" class="btn !px-2.5 !py-1 text-xs" [disabled]="resultPage() >= totalResultPages()" (click)="nextResultPage()">
+                      Siguiente
+                    </button>
+                  </div>
+                </div>
+              }
+            } @else {
+              <p class="mt-3 text-xs text-muted">Sin resultados en esta categoría.</p>
+            }
+          </div>
+        }
+      </section>
+    }
+
+    <!-- CAJA DE CONEXIÓN CON GMAIL (separada de la búsqueda) -->
+    <section class="card flex flex-col gap-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <h2 class="text-base font-bold">Conexión con Gmail</h2>
+          <span class="rounded-full border px-2.5 py-0.5 text-xs font-semibold" [class]="statusBadge().css">
+            {{ statusBadge().label }}
+          </span>
+          @if (cfg.google_email) {
+            <span class="text-xs text-muted">{{ cfg.google_email }}</span>
+          }
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            class="btn btn-primary"
+            class="btn"
+            [class.btn-primary]="cfg.status !== 'connected'"
             [disabled]="!canConnect()"
             (click)="connectGmail()"
           >
@@ -39,50 +247,15 @@
             }
           </button>
 
-          <select
-            class="field !w-auto !py-2 text-xs"
-            aria-label="Rango de búsqueda"
-            [(ngModel)]="syncLookbackDays"
-            [disabled]="syncing() || cfg.status !== 'connected'"
-          >
-            <option [ngValue]="7">Últimos 7 días</option>
-            <option [ngValue]="15">Últimos 15 días</option>
-            <option [ngValue]="30">Últimos 30 días</option>
-          </select>
-
-          <select
-            class="field !w-auto !py-2 text-xs"
-            aria-label="Impacto en el saldo de cuentas"
-            title="Define si los movimientos encontrados modifican el saldo actual de tus cuentas"
-            [(ngModel)]="syncBalanceMode"
-            [disabled]="syncing() || cfg.status !== 'connected'"
-          >
-            <option value="auto">Saldo: Automático</option>
-            <option value="none">Saldo: Solo historial</option>
-            <option value="all">Saldo: Aplicar todo</option>
-          </select>
-
-          <button
-            type="button"
-            class="btn"
-            [disabled]="!canSyncNow()"
-            [title]="
-              cfg.sender_rules.length === 0
-                ? 'Agrega al menos un remitente abajo primero'
-                : selectedSyncSenderList().length === 0
-                  ? 'Marca al menos un remitente abajo para buscar'
-                  : 'Buscar correos nuevos en los remitentes seleccionados'
-            "
-            (click)="syncNow()"
-          >
-            @if (syncing()) {
-              Buscando correos...
-            } @else if (cfg.sender_rules.length > 0 && selectedSyncSenderList().length < cfg.sender_rules.length) {
-              Buscar ahora ({{ selectedSyncSenderList().length }} de {{ cfg.sender_rules.length }})
-            } @else {
-              Buscar movimientos ahora
-            }
-          </button>
+          @if (hasValidTerms()) {
+            <button
+              type="button"
+              class="btn btn-ghost text-xs text-muted"
+              (click)="showPrivacyDetails.set(!showPrivacyDetails())"
+            >
+              {{ showPrivacyDetails() ? 'Ocultar privacidad' : 'Privacidad' }}
+            </button>
+          }
 
           @if (cfg.status !== 'disconnected') {
             <button
@@ -97,447 +270,129 @@
         </div>
       </div>
 
-      @if (!cfg.google_configured) {
-        <div class="rounded-xl border border-caution/40 bg-caution/10 px-4 py-3 text-xs text-caution" role="alert">
-          El backend aún no tiene configuradas las variables de Google OAuth (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `EMAIL_TOKEN_ENCRYPTION_KEY`). Agrégalas en `.env` y reinicia la API.
-        </div>
-      }
-
-      @if (cfg.last_error) {
-        <div class="rounded-xl border border-loss/40 bg-loss/10 px-4 py-3 text-xs text-loss" role="alert">
-          <strong>Último aviso:</strong> {{ cfg.last_error }}
-        </div>
-      }
-
-      <dl class="grid grid-cols-1 gap-3 rounded-xl border border-line bg-canvas p-3.5 text-sm sm:grid-cols-3">
-        <div>
-          <dt class="text-xs text-muted">Cuenta Gmail vinculada</dt>
-          <dd class="mt-0.5 truncate font-medium">{{ cfg.google_email || 'Ninguna' }}</dd>
-        </div>
-        <div>
-          <dt class="text-xs text-muted">Última autorización</dt>
-          <dd class="money mt-0.5 font-medium">
-            @if (cfg.connected_at) {
-              {{ cfg.connected_at | date: 'dd/MM/yyyy HH:mm' }}
-            } @else {
-              —
-            }
-          </dd>
-        </div>
-        <div>
-          <dt class="text-xs text-muted">Última revisión de correos</dt>
-          <dd class="money mt-0.5 font-medium">
-            @if (cfg.last_sync_at) {
-              {{ cfg.last_sync_at | date: 'dd/MM/yyyy HH:mm' }}
-            } @else {
-              Sin revisiones aún
-            }
-          </dd>
-        </div>
-      </dl>
-
-      @if (cfg.status === 'connected') {
-        <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-canvas/70 px-3.5 py-2.5 text-xs">
-          <div class="flex flex-wrap items-center gap-2">
-            <span
-              class="inline-block h-2 w-2 shrink-0 rounded-full"
-              [class]="selectedSyncSenderList().length > 0 ? 'bg-gain' : 'bg-caution'"
-            ></span>
-            <span class="font-semibold text-fg">Alcance de la búsqueda:</span>
-            <span class="text-muted">{{ searchScopeSummary() }}</span>
-          </div>
-          <label
-            class="flex cursor-pointer items-center gap-1.5 text-xs text-muted hover:text-fg"
-            title="Vuelve a analizar correos del rango aunque ya hayan sido revisados en una búsqueda anterior (no duplica movimientos ya guardados)."
-          >
-            <input
-              type="checkbox"
-              class="h-3.5 w-3.5 accent-[var(--color-primary)]"
-              [(ngModel)]="forceRescan"
-              [disabled]="syncing()"
-            />
-            <span>Re-escanear ya revisados</span>
-          </label>
-        </div>
-      }
-
-      <p class="text-xs text-muted">
-        Nota: en modo de prueba de Google, la autorización dura aproximadamente <strong>7 días</strong>. Cuando expire, podrás renovarla en un clic o dejarla desconectada y seguir registrando movimientos manuales o por PDF sin interrupciones.
-      </p>
-
-      @if (lastSyncResult(); as res) {
-        <div class="rounded-xl border border-line bg-canvas p-4">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h3 class="text-sm font-bold">Resultado de la última búsqueda</h3>
-            <div class="money flex flex-wrap gap-1.5 text-xs" role="group" aria-label="Filtrar resultados de búsqueda">
-              <button
-                type="button"
-                class="rounded-full border px-2.5 py-0.5 font-medium transition"
-                [class]="resultFilter() === 'all' ? 'border-brand bg-brand/15 text-brand' : 'border-line bg-surface text-muted hover:text-fg'"
-                (click)="setResultFilter('all')"
-              >
-                Todos ({{ res.checked }})
-              </button>
-              <button
-                type="button"
-                class="rounded-full border px-2.5 py-0.5 font-semibold transition"
-                [class]="resultFilter() === 'saved' ? 'border-gain bg-gain/20 text-gain' : 'border-transparent bg-gain/10 text-gain hover:border-gain/40'"
-                (click)="setResultFilter('saved')"
-              >
-                Guardados ({{ res.imported }})
-              </button>
-              <button
-                type="button"
-                class="rounded-full border px-2.5 py-0.5 font-semibold transition"
-                [class]="resultFilter() === 'duplicate' ? 'border-caution bg-caution/20 text-caution' : 'border-transparent bg-caution/10 text-caution hover:border-caution/40'"
-                (click)="setResultFilter('duplicate')"
-              >
-                Duplicados ({{ res.duplicates }})
-              </button>
-              <button
-                type="button"
-                class="rounded-full border px-2.5 py-0.5 font-medium transition"
-                [class]="resultFilter() === 'ignored' ? 'border-brand bg-brand/15 text-fg' : 'border-line bg-surface text-muted hover:text-fg'"
-                (click)="setResultFilter('ignored')"
-              >
-                Omitidos ({{ res.ignored }})
-              </button>
-              @if (res.errors > 0) {
-                <button
-                  type="button"
-                  class="rounded-full border px-2.5 py-0.5 font-semibold transition"
-                  [class]="resultFilter() === 'error' ? 'border-loss bg-loss/20 text-loss' : 'border-transparent bg-loss/10 text-loss hover:border-loss/40'"
-                  (click)="setResultFilter('error')"
-                >
-                  Errores ({{ res.errors }})
-                </button>
-              }
-            </div>
-          </div>
-
-          @if ((res.already_processed ?? 0) > 0) {
-            <p class="mt-2 text-xs text-muted">
-              Se omitieron <strong class="money text-fg">{{ res.already_processed }}</strong> correo(s) que ya habían sido revisados en búsquedas anteriores. Si deseas volver a analizarlos, marca <em>Re-escanear ya revisados</em> arriba.
-            </p>
-          }
-
-          @if (filteredResultItems().length > 0) {
-            <ul class="mt-3 divide-y divide-line/60 rounded-xl border border-line bg-surface">
-              @for (it of pagedResultItems(); track $index) {
-                <li class="flex flex-wrap items-start justify-between gap-2 px-3 py-2.5 text-xs">
-                  <div class="min-w-0 flex-1">
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      <span
-                        class="rounded-full px-2 py-0.5 text-[10px] font-semibold"
-                        [class]="itemStatusBadge(it.status).css"
-                      >
-                        {{ itemStatusBadge(it.status).label }}
-                      </span>
-                      <span class="money text-muted">{{ it.transaction_date }}</span>
-                      <span class="font-semibold text-fg">{{ it.description }}</span>
-                      @if (it.target_name) {
-                        <span class="rounded-full bg-canvas px-2 py-0.5 text-[11px] text-muted">{{ it.target_name }}</span>
-                      }
-                      @if (it.method === 'regex' || it.method === 'llm') {
-                        <span class="rounded-full bg-assistant/10 px-1.5 py-0.5 text-[10px] font-medium text-assistant">
-                          {{ methodLabel(it.method) }}
-                        </span>
-                      }
-                    </div>
-                    @if (it.reason) {
-                      <p class="mt-1 text-[11px] text-muted">{{ it.reason }}</p>
-                    }
-                  </div>
-                  @if (it.amount !== null) {
-                    <span
-                      class="money shrink-0 font-bold"
-                      [class]="it.status === 'internal_transfer' ? 'text-brand' : (it.transaction_type === 'income' ? 'text-gain' : 'text-loss')"
-                    >
-                      @if (it.status === 'internal_transfer') {
-                        ⇄ {{ money(it.amount) }}
-                      } @else {
-                        {{ it.transaction_type === 'income' ? '+' : '-' }}{{ money(it.amount) }}
-                      }
-                    </span>
-                  }
-                </li>
-              }
-            </ul>
-
-            @if (totalResultPages() > 1) {
-              <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-                <span class="money">{{ resultRangeLabel() }}</span>
-                <div class="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    class="btn !px-2.5 !py-1 text-xs"
-                    [disabled]="resultPage() <= 1"
-                    (click)="prevResultPage()"
-                  >
-                    Anterior
-                  </button>
-                  <span class="money px-1.5 font-medium text-fg">
-                    Página {{ resultPage() }} de {{ totalResultPages() }}
-                  </span>
-                  <button
-                    type="button"
-                    class="btn !px-2.5 !py-1 text-xs"
-                    [disabled]="resultPage() >= totalResultPages()"
-                    (click)="nextResultPage()"
-                  >
-                    Siguiente
-                  </button>
-                </div>
-              </div>
-            }
-          } @else {
-            <p class="mt-3 text-xs text-muted">No hay correos en esta categoría para la última búsqueda.</p>
-          }
-        </div>
-      }
-    </section>
-
-    <!-- 2. Privacidad y consentimiento obligatorio -->
-    <section class="card flex flex-col gap-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-2">
-          <h3 class="text-base font-bold">Privacidad y consentimiento</h3>
-          @if (hasValidTerms()) {
-            <span class="rounded-full bg-gain/15 px-2.5 py-0.5 text-xs font-semibold text-gain">
-              Aceptado ({{ cfg.terms_version }})
-            </span>
-          } @else {
-            <span class="rounded-full bg-caution/15 px-2.5 py-0.5 text-xs font-semibold text-caution">
-              Requerido antes de conectar
-            </span>
-          }
-        </div>
-        @if (hasValidTerms()) {
-          <button
-            type="button"
-            class="btn btn-ghost !py-1 text-xs text-muted"
-            (click)="showPrivacyDetails.set(!showPrivacyDetails())"
-          >
-            {{ showPrivacyDetails() ? 'Ocultar detalle' : 'Ver condiciones' }}
-          </button>
-        }
-      </div>
-
-      @if (hasValidTerms() && cfg.terms_accepted_at) {
+      @if (cfg.status === 'connected' && cfg.connected_at) {
         <p class="text-xs text-muted">
-          Consentimiento registrado el <span class="money font-medium text-fg">{{ cfg.terms_accepted_at | date: 'dd/MM/yyyy HH:mm' }}</span>.
+          Autorizado el <span class="money text-fg">{{ cfg.connected_at | date: 'dd/MM/yyyy HH:mm' }}</span> · El permiso caduca aprox. cada 7 días.
         </p>
       }
 
       @if (!hasValidTerms() || showPrivacyDetails()) {
-        <ul class="space-y-2 rounded-xl border border-line bg-canvas p-4 text-sm text-muted">
-          <li>
-            <strong class="text-fg">Solo lectura en Gmail:</strong> Kairos nunca envía, responde, modifica ni elimina correos de tu cuenta.
-          </li>
-          <li>
-            <strong class="text-fg">Filtro estricto por remitente:</strong> solo se consultan mensajes enviados por las direcciones exactas que configures abajo; el resto de tu bandeja se ignora por completo.
-          </li>
-          <li>
-            <strong class="text-fg">Mínima retención de datos:</strong> nunca guardamos el cuerpo completo de tus correos; solo fecha, monto, comercio anonimizado y el ID del mensaje para evitar duplicados.
-          </li>
-          <li>
-            <strong class="text-fg">Uso responsable de IA:</strong> si el formato de un correo varía, se envía únicamente el extracto sanitizado (sin cédula, nombre ni números completos) al proveedor de IA configurado.
-          </li>
-          <li>
-            <strong class="text-fg">Control y revocación inmediata:</strong> tu acceso se guarda cifrado y puedes revocarlo al instante con el botón <em>Desconectar</em>.
-          </li>
-        </ul>
-      }
+        <div class="rounded-xl border border-line bg-canvas p-3.5 text-xs text-muted">
+          <ul class="space-y-1.5">
+            <li><strong class="text-fg">Solo lectura:</strong> nunca envía, modifica ni borra correos.</li>
+            <li><strong class="text-fg">Solo remitentes autorizados:</strong> el resto de tu bandeja se ignora.</li>
+            <li><strong class="text-fg">Mínimos datos:</strong> solo guarda fecha, monto y comercio anonimizado; puedes desconectar cuando quieras.</li>
+          </ul>
 
-      @if (!hasValidTerms()) {
-        <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <label class="flex cursor-pointer items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              class="h-4 w-4 accent-[var(--color-primary)]"
-              [checked]="termsChecked()"
-              (change)="termsChecked.set($any($event.target).checked)"
-            />
-            <span>He leído y acepto estas condiciones de privacidad ({{ cfg.current_terms_version }}).</span>
-          </label>
-          <button
-            type="button"
-            class="btn btn-primary"
-            [disabled]="!termsChecked() || acceptingTerms()"
-            (click)="acceptTerms()"
-          >
-            {{ acceptingTerms() ? 'Guardando...' : 'Aceptar condiciones' }}
-          </button>
+          @if (!hasValidTerms()) {
+            <div class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+              <label class="flex cursor-pointer items-center gap-2 text-xs text-fg">
+                <input
+                  type="checkbox"
+                  class="h-4 w-4 accent-[var(--color-primary)]"
+                  [checked]="termsChecked()"
+                  (change)="termsChecked.set($any($event.target).checked)"
+                />
+                <span>Acepto las condiciones de privacidad ({{ cfg.current_terms_version }})</span>
+              </label>
+              <button
+                type="button"
+                class="btn btn-primary !py-1.5 text-xs"
+                [disabled]="!termsChecked() || acceptingTerms()"
+                (click)="acceptTerms()"
+              >
+                {{ acceptingTerms() ? 'Guardando...' : 'Aceptar' }}
+              </button>
+            </div>
+          }
         </div>
       }
     </section>
 
-    <!-- 3. Remitentes autorizados y cuenta/tarjeta destino -->
+    <!-- CAJA DE REMITENTES -->
     <section class="card flex flex-col gap-4">
-      <div>
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="text-base font-bold">
-          Remitentes monitoreados
+          Remitentes
           <span class="money ml-2 inline-flex min-w-6 items-center justify-center rounded-full bg-line px-2 py-0.5 align-middle text-xs font-semibold text-muted">
             {{ cfg.sender_rules.length }}
           </span>
         </h3>
-        <p class="mt-0.5 text-sm text-muted">
-          Agrega las direcciones exactas desde donde tu banco envía alertas. Usa el interruptor <strong class="text-fg">Buscar</strong> en cada fila para elegir qué correos consultar en la próxima revisión; para editar o eliminar un remitente usa el menú <strong class="text-fg">⋮</strong>.
-        </p>
+        <button type="button" class="btn btn-primary" (click)="openAddSender()">+ Remitente</button>
       </div>
-
-      <form class="grid grid-cols-1 gap-3 rounded-xl border border-line bg-canvas p-3.5 md:grid-cols-12 md:items-end" (ngSubmit)="addSender()">
-        <div class="md:col-span-4">
-          <label class="field-label" for="sender-email">Correo del remitente</label>
-          <input
-            id="sender-email"
-            name="newSenderEmail"
-            type="email"
-            class="field"
-            placeholder="Ej: notificaciones@pichincha.com"
-            [(ngModel)]="newSenderEmail"
-            [disabled]="savingSenders()"
-            required
-          />
-        </div>
-        <div class="md:col-span-2">
-          <label class="field-label" for="sender-label">Alias (opcional)</label>
-          <input
-            id="sender-label"
-            name="newSenderLabel"
-            type="text"
-            class="field"
-            maxlength="80"
-            placeholder="Ej: Pichincha"
-            [(ngModel)]="newSenderLabel"
-            [disabled]="savingSenders()"
-          />
-        </div>
-        <div class="md:col-span-2">
-          <label class="field-label" for="sender-bank-filter">Banco</label>
-          <select
-            id="sender-bank-filter"
-            name="selectedBankId"
-            class="field"
-            [ngModel]="selectedBankId()"
-            (ngModelChange)="onBankFilterChange($event)"
-            [disabled]="savingSenders()"
-          >
-            <option value="">Todos</option>
-            @for (bank of store.banks(); track bank.id) {
-              <option [value]="bank.id">{{ bank.name }}</option>
-            }
-          </select>
-        </div>
-        <div class="md:col-span-4">
-          <label class="field-label" for="sender-target">Cuenta / tarjeta destino (opcional)</label>
-          <div class="flex gap-2">
-            <select
-              id="sender-target"
-              name="newSenderTarget"
-              class="field"
-              [(ngModel)]="newSenderTarget"
-              [disabled]="savingSenders()"
-            >
-              <option value="">Sin asignar (detectar luego)</option>
-              @if (filteredAccounts().length > 0) {
-                <optgroup label="Cuentas">
-                  @for (acc of filteredAccounts(); track acc.id) {
-                    <option [value]="'account:' + acc.id">{{ accountLabel(acc) }}</option>
-                  }
-                </optgroup>
-              }
-              @if (filteredCards().length > 0) {
-                <optgroup label="Tarjetas">
-                  @for (card of filteredCards(); track card.id) {
-                    <option [value]="'card:' + card.id">{{ cardLabel(card) }}</option>
-                  }
-                </optgroup>
-              }
-            </select>
-            <button type="submit" class="btn btn-primary shrink-0" [disabled]="savingSenders() || !newSenderEmail.trim()">
-              + Agregar
-            </button>
-          </div>
-        </div>
-      </form>
 
       @if (cfg.sender_rules.length === 0) {
         <app-empty-state
-          title="Sin remitentes configurados"
-          description="Agrega al menos un correo bancario (ej. servicios@ o notificaciones@) para limitar exactamente qué mensajes se consultarán."
+          title="Sin remitentes"
+          description="Agrega el correo desde donde tu banco envía notificaciones."
         />
       } @else {
-        <!-- Filtro por banco / tipo y control rápido de qué remitentes incluir en la búsqueda -->
-        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-canvas/60 px-3 py-2 text-xs">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="font-medium text-muted">Ver solo:</span>
-            <select
-              class="field !w-auto !py-1 text-xs"
-              aria-label="Filtrar remitentes por banco"
-              [ngModel]="listBankFilterId()"
-              (ngModelChange)="listBankFilterId.set($event)"
-            >
-              <option value="">Todos los bancos</option>
-              @for (bank of store.banks(); track bank.id) {
-                <option [value]="bank.id">{{ bank.name }}</option>
-              }
-            </select>
-            <select
-              class="field !w-auto !py-1 text-xs"
-              aria-label="Filtrar remitentes por tipo de destino"
-              [ngModel]="listKindFilter()"
-              (ngModelChange)="listKindFilter.set($event)"
-            >
-              <option value="all">Cuentas y tarjetas</option>
-              <option value="account">Solo cuentas</option>
-              <option value="card">Solo tarjetas</option>
-              <option value="unassigned">Sin destino asignado</option>
-            </select>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="money text-muted">
-              Activos para buscar: <strong class="text-fg">{{ selectedSyncSenderList().length }} de {{ cfg.sender_rules.length }}</strong>
-            </span>
-            @if (listBankFilterId() || listKindFilter() !== 'all') {
-              <button
-                type="button"
-                class="btn !px-2.5 !py-1 text-[11px]"
-                [disabled]="visibleSenderRules().length === 0"
-                (click)="selectOnlyVisibleSenders()"
+        @if (cfg.sender_rules.length > 2) {
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
+              <select
+                class="field !w-auto !py-1 text-xs"
+                aria-label="Filtrar por banco"
+                [ngModel]="listBankFilterId()"
+                (ngModelChange)="listBankFilterId.set($event)"
               >
-                Buscar solo estos ({{ visibleSenderRules().length }})
-              </button>
-            }
-            @if (selectedSyncSenderList().length < cfg.sender_rules.length) {
-              <button type="button" class="btn btn-ghost !px-2 !py-1 text-[11px] text-brand" (click)="selectAllSenders()">
-                Activar todos
-              </button>
-            }
-            @if (selectedSyncSenderList().length > 0) {
-              <button type="button" class="btn btn-ghost !px-2 !py-1 text-[11px] text-muted" (click)="clearSelectedSenders()">
-                Desactivar todos
-              </button>
-            }
+                <option value="">Todos los bancos</option>
+                @for (bank of store.banks(); track bank.id) {
+                  <option [value]="bank.id">{{ bank.name }}</option>
+                }
+              </select>
+              <select
+                class="field !w-auto !py-1 text-xs"
+                aria-label="Filtrar por tipo"
+                [ngModel]="listKindFilter()"
+                (ngModelChange)="listKindFilter.set($event)"
+              >
+                <option value="all">Cuentas y tarjetas</option>
+                <option value="account">Solo cuentas</option>
+                <option value="card">Solo tarjetas</option>
+                <option value="unassigned">Sin destino</option>
+              </select>
+              @if (listBankFilterId() || listKindFilter() !== 'all') {
+                <button
+                  type="button"
+                  class="btn !px-2.5 !py-1 text-[11px]"
+                  [disabled]="visibleSenderRules().length === 0"
+                  (click)="selectOnlyVisibleSenders()"
+                >
+                  Activar solo estos ({{ visibleSenderRules().length }})
+                </button>
+              }
+            </div>
+            <div class="flex items-center gap-1.5">
+              @if (selectedSyncSenderList().length < cfg.sender_rules.length) {
+                <button type="button" class="btn btn-ghost !px-2 !py-1 text-[11px] text-brand" (click)="selectAllSenders()">
+                  Activar todos
+                </button>
+              }
+              @if (selectedSyncSenderList().length > 0) {
+                <button type="button" class="btn btn-ghost !px-2 !py-1 text-[11px] text-muted" (click)="clearSelectedSenders()">
+                  Desactivar todos
+                </button>
+              }
+            </div>
           </div>
-        </div>
+        }
 
         <div class="overflow-x-auto rounded-xl border border-line">
           <table class="w-full text-sm">
             <thead>
               <tr class="border-b border-line text-left text-xs uppercase tracking-wide text-muted">
-                <th class="w-28 px-3 py-2.5">Buscar</th>
+                <th class="w-24 px-3 py-2.5">Activo</th>
                 <th class="px-3 py-2.5">Remitente</th>
-                <th class="px-3 py-2.5">Alias / Banco</th>
-                <th class="px-3 py-2.5">Cuenta / tarjeta destino</th>
-                <th class="px-3 py-2.5 text-right">Acciones</th>
+                <th class="px-3 py-2.5">Destino</th>
+                <th class="px-3 py-2.5 text-right"></th>
               </tr>
             </thead>
             <tbody>
               @if (visibleSenderRules().length === 0) {
                 <tr>
-                  <td colspan="5" class="px-3 py-6 text-center text-xs text-muted">
-                    No hay remitentes que coincidan con el filtro seleccionado.
+                  <td colspan="4" class="px-3 py-6 text-center text-xs text-muted">
+                    Sin remitentes para este filtro.
                   </td>
                 </tr>
               } @else {
@@ -550,9 +405,9 @@
                       <button
                         type="button"
                         role="switch"
-                        class="inline-flex items-center gap-2 rounded-full border px-2 py-1 text-[11px] font-semibold transition"
+                        class="inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-semibold transition"
                         [attr.aria-checked]="isSenderSelected(rule.email)"
-                        [attr.aria-label]="'Incluir en búsqueda ' + rule.email"
+                        [attr.aria-label]="'Incluir ' + rule.email"
                         [class]="
                           isSenderSelected(rule.email)
                             ? 'border-gain/40 bg-gain/15 text-gain'
@@ -569,25 +424,25 @@
                             [class]="isSenderSelected(rule.email) ? 'translate-x-3.5' : 'translate-x-0.5'"
                           ></span>
                         </span>
-                        <span>{{ isSenderSelected(rule.email) ? 'Sí' : 'No' }}</span>
                       </button>
                     </td>
-                    <td class="px-3 py-2.5 font-medium">{{ rule.email }}</td>
-                    <td class="px-3 py-2.5 text-muted">
-                      <span>{{ rule.label || '—' }}</span>
-                      @if (ruleBankName(rule); as bName) {
-                        <span class="ml-1.5 rounded-full border border-line bg-canvas px-2 py-0.5 text-[11px]">{{ bName }}</span>
+                    <td class="px-3 py-2.5">
+                      <p class="font-medium">{{ rule.email }}</p>
+                      @if (rule.label || ruleBankName(rule)) {
+                        <p class="text-xs text-muted">
+                          {{ rule.label || '' }}@if (rule.label && ruleBankName(rule)) { · }{{ ruleBankName(rule) || '' }}
+                        </p>
                       }
                     </td>
                     <td class="px-3 py-2.5">
                       <select
-                        class="field !w-auto max-w-[280px] !py-1 text-xs"
+                        class="field !w-auto max-w-[260px] !py-1 text-xs"
                         [attr.aria-label]="'Destino para ' + rule.email"
                         [ngModel]="ruleTargetValue(rule)"
                         (ngModelChange)="updateRuleTarget(rule.email, $event)"
                         [disabled]="savingSenders()"
                       >
-                        <option value="">Sin asignar (detectar luego)</option>
+                        <option value="">Detectar automáticamente</option>
                         @if (store.accounts().length > 0) {
                           <optgroup label="Cuentas">
                             @for (acc of store.accounts(); track acc.id) {
@@ -623,6 +478,81 @@
   }
 </div>
 
+<app-modal [open]="addSenderOpen()" title="Agregar remitente" size="sm" (closed)="closeAddSender()">
+  <form id="add-sender-form" class="flex flex-col gap-3" (ngSubmit)="addSender()">
+    <div>
+      <label class="field-label" for="sender-email">Correo del remitente</label>
+      <input
+        id="sender-email"
+        name="newSenderEmail"
+        type="email"
+        class="field"
+        placeholder="Ej: notificaciones@pichincha.com"
+        [(ngModel)]="newSenderEmail"
+        required
+      />
+    </div>
+    <div>
+      <label class="field-label" for="sender-label">Alias (opcional)</label>
+      <input
+        id="sender-label"
+        name="newSenderLabel"
+        type="text"
+        class="field"
+        maxlength="80"
+        placeholder="Ej: Pichincha"
+        [(ngModel)]="newSenderLabel"
+      />
+    </div>
+    <div>
+      <label class="field-label" for="sender-bank-filter">Banco</label>
+      <select
+        id="sender-bank-filter"
+        name="selectedBankId"
+        class="field"
+        [ngModel]="selectedBankId()"
+        (ngModelChange)="onBankFilterChange($event)"
+      >
+        <option value="">Todos</option>
+        @for (bank of store.banks(); track bank.id) {
+          <option [value]="bank.id">{{ bank.name }}</option>
+        }
+      </select>
+    </div>
+    <div>
+      <label class="field-label" for="sender-target">Cuenta o tarjeta destino</label>
+      <select
+        id="sender-target"
+        name="newSenderTarget"
+        class="field"
+        [(ngModel)]="newSenderTarget"
+      >
+        <option value="">Detectar automáticamente</option>
+        @if (filteredAccounts().length > 0) {
+          <optgroup label="Cuentas">
+            @for (acc of filteredAccounts(); track acc.id) {
+              <option [value]="'account:' + acc.id">{{ accountLabel(acc) }}</option>
+            }
+          </optgroup>
+        }
+        @if (filteredCards().length > 0) {
+          <optgroup label="Tarjetas">
+            @for (card of filteredCards(); track card.id) {
+              <option [value]="'card:' + card.id">{{ cardLabel(card) }}</option>
+            }
+          </optgroup>
+        }
+      </select>
+    </div>
+  </form>
+  <div modal-footer class="contents">
+    <button type="button" class="btn" (click)="closeAddSender()">Cancelar</button>
+    <button type="submit" form="add-sender-form" class="btn btn-primary" [disabled]="savingSenders() || !newSenderEmail.trim()">
+      Agregar
+    </button>
+  </div>
+</app-modal>
+
 <app-modal [open]="editingSenderOriginalEmail() !== null" title="Editar remitente" size="sm" (closed)="closeEditSender()">
   <form id="edit-sender-form" class="flex flex-col gap-3" (ngSubmit)="saveEditedSender()">
     <div>
@@ -648,14 +578,14 @@
       />
     </div>
     <div>
-      <label class="field-label" for="edit-sender-target">Cuenta / tarjeta destino (opcional)</label>
+      <label class="field-label" for="edit-sender-target">Cuenta o tarjeta destino</label>
       <select
         id="edit-sender-target"
         name="editSenderTarget"
         class="field"
         [(ngModel)]="editSenderTarget"
       >
-        <option value="">Sin asignar (detectar luego)</option>
+        <option value="">Detectar automáticamente</option>
         @if (store.accounts().length > 0) {
           <optgroup label="Cuentas">
             @for (acc of store.accounts(); track acc.id) {
@@ -676,7 +606,7 @@
   <div modal-footer class="contents">
     <button type="button" class="btn" (click)="closeEditSender()">Cancelar</button>
     <button type="submit" form="edit-sender-form" class="btn btn-primary" [disabled]="savingSenders() || !editSenderEmail.trim()">
-      Guardar cambios
+      Guardar
     </button>
   </div>
 </app-modal>
