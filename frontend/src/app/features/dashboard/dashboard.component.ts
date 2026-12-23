@@ -6,7 +6,7 @@ import { FinancialApiService } from '../../core/services/financial-api.service';
 import { FinanceStore } from '../../core/state/finance.store';
 import { BalanceVisibilityService } from '../../core/ui/balance-visibility.service';
 import { ToastService } from '../../core/ui/toast.service';
-import { errorDetail, formatMoney } from '../../core/utils/format';
+import { errorDetail, formatMoney, localTodayIso } from '../../core/utils/format';
 import { PERIODS, Period } from '../../core/utils/time-series';
 import { BarChartComponent, BarSeries } from '../../shared/components/charts/bar-chart.component';
 import { ChartToken } from '../../shared/components/charts/chart-theme.service';
@@ -50,10 +50,11 @@ export class DashboardComponent {
   protected readonly periods = PERIODS;
 
   readonly userName = this.store.displayName;
-  readonly currentMonth = new Date().toISOString().slice(0, 7);
+  readonly currentMonth = localTodayIso().slice(0, 7);
 
   /** Vacío = todo el historial; `YYYY-MM` = análisis de ese mes específico. */
   readonly selectedMonth = signal('');
+  private lastPickedMonth = this.currentMonth;
   readonly selectedBankId = signal('');
   readonly selectedAccountId = signal('');
   readonly summary = signal<DashboardSummary | null>(null);
@@ -181,9 +182,7 @@ export class DashboardComponent {
     const m = this.selectedMonth();
     const cutoff = m && m < this.currentMonth ? ` · Hasta ${formatMonthLabel(m)}` : '';
     const modeHint =
-      this.evolution().mode === 'cumulative'
-        ? 'Acumulado diario (techo de ingresos vs. gasto progresivo)'
-        : 'Barras mensuales reales (sin traspasos ni pagos de tarjeta)';
+      this.evolution().mode === 'cumulative' ? 'Acumulado diario' : 'Totales mensuales';
     return `${modeHint} · ${scope}${cutoff}`;
   });
 
@@ -300,11 +299,15 @@ export class DashboardComponent {
   }
 
   onMonthChange(month: string): void {
-    this.selectedMonth.set(month || '');
+    const next = month || '';
+    if (next) this.lastPickedMonth = next;
+    this.selectedMonth.set(next);
   }
 
-  selectCurrentMonth(): void {
-    this.selectedMonth.set(this.currentMonth);
+  selectMonthMode(): void {
+    if (this.isAllTime()) {
+      this.selectedMonth.set(this.lastPickedMonth || this.currentMonth);
+    }
   }
 
   selectAllTime(): void {

@@ -1,26 +1,17 @@
 <div class="flex flex-col gap-6">
   <!-- Saludo -->
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <div>
-      <h2 class="text-2xl font-extrabold tracking-tight text-fg">¡Hola, {{ userName() }}!</h2>
-      <p class="mt-0.5 text-sm text-muted">
-        @if (isAllTime()) {
-          Vista consolidada de todo tu historial financiero.
-        } @else {
-          Análisis financiero de {{ periodBadge() }}.
-        }
-      </p>
-    </div>
+    <h2 class="text-2xl font-extrabold tracking-tight text-fg">¡Hola, {{ userName() }}!</h2>
     @if (hasAnyFilter()) {
       <button type="button" class="btn !py-1.5 text-xs" (click)="clearAllFilters()">
-        Limpiar filtros (ver todo)
+        Limpiar filtros
       </button>
     }
   </div>
 
-  <!-- Barra de filtros clara -->
+  <!-- Filtros -->
   <section class="card !p-4">
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
       <div>
         <label class="field-label" for="dash-bank">Banco</label>
         <select
@@ -51,51 +42,48 @@
         </select>
       </div>
 
-      <div class="sm:col-span-2 lg:col-span-1">
-        <div class="mb-1 flex items-center justify-between gap-2">
-          <label class="text-xs font-medium text-muted" for="dash-month">
-            Mes <span class="font-normal">(vacío = todo)</span>
-          </label>
-          <div class="flex items-center gap-1.5 text-[11px]">
+      <div>
+        <span class="field-label">Periodo</span>
+        <div class="flex items-center gap-2">
+          <div
+            class="inline-flex shrink-0 rounded-xl border border-line bg-canvas p-0.5"
+            role="radiogroup"
+            aria-label="Tipo de periodo"
+          >
             <button
               type="button"
-              class="rounded-md px-1.5 py-0.5 font-semibold transition"
-              [class]="isAllTime() ? 'bg-brand/15 text-brand' : 'text-muted hover:text-fg'"
+              role="radio"
+              class="rounded-lg px-3 py-1.5 text-xs font-semibold transition"
+              [class]="isAllTime() ? 'bg-brand text-on-color' : 'text-muted hover:text-fg'"
+              [attr.aria-checked]="isAllTime()"
               (click)="selectAllTime()"
             >
               Todo
             </button>
             <button
               type="button"
-              class="rounded-md px-1.5 py-0.5 font-semibold transition"
-              [class]="selectedMonth() === currentMonth ? 'bg-brand/15 text-brand' : 'text-muted hover:text-fg'"
-              (click)="selectCurrentMonth()"
+              role="radio"
+              class="rounded-lg px-3 py-1.5 text-xs font-semibold transition"
+              [class]="!isAllTime() ? 'bg-brand text-on-color' : 'text-muted hover:text-fg'"
+              [attr.aria-checked]="!isAllTime()"
+              (click)="selectMonthMode()"
             >
-              Este mes
+              Por mes
             </button>
           </div>
-        </div>
-        <input
-          id="dash-month"
-          type="month"
-          class="field"
-          [ngModel]="selectedMonth()"
-          (ngModelChange)="onMonthChange($event)"
-        />
-      </div>
-    </div>
 
-    <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs text-muted">
-      <span>Mostrando:</span>
-      <span class="rounded-full border border-line bg-canvas px-2.5 py-0.5 font-medium text-fg">
-        Alcance: {{ scopeBadge() }}
-      </span>
-      <span class="rounded-full border border-line bg-canvas px-2.5 py-0.5 font-medium text-fg">
-        Periodo: {{ periodBadge() }}
-      </span>
-      <span class="text-[11px]">
-        · Cada bloque indica si usa el periodo elegido, el saldo actual o un rango propio.
-      </span>
+          @if (!isAllTime()) {
+            <input
+              id="dash-month"
+              type="month"
+              class="field min-w-0 flex-1"
+              aria-label="Seleccionar mes"
+              [ngModel]="selectedMonth()"
+              (ngModelChange)="onMonthChange($event)"
+            />
+          }
+        </div>
+      </div>
     </div>
   </section>
 
