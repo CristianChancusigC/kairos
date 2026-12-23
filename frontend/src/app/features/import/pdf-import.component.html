@@ -1,14 +1,23 @@
 <div class="flex flex-col gap-6">
-  <!-- Carga de PDFs (uno o varios) -->
+  <!-- Carga de PDFs -->
   <section class="card">
-    <h2 class="text-base font-bold">Importar estados de cuenta (PDF local)</h2>
-    <p class="mt-1 text-sm text-muted">
-      Los PDFs se procesan y anonimizan localmente en tu navegador uno tras otro. Nunca se suben los archivos originales.
-    </p>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="text-base font-bold">Importar estados de cuenta</h2>
+      <label class="inline-flex cursor-pointer items-center gap-2 text-xs text-muted hover:text-fg">
+        <input
+          type="checkbox"
+          class="h-4 w-4 accent-[var(--color-ai)]"
+          [checked]="useAiFallback()"
+          [disabled]="busy()"
+          (change)="useAiFallback.set($any($event.target).checked)"
+        />
+        <span>Usar IA si no se reconoce el formato</span>
+      </label>
+    </div>
 
     <label
       for="pdf-file"
-      class="mt-4 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed px-6 py-10 text-center transition"
+      class="mt-4 flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed px-6 py-9 text-center transition"
       [class]="dragging() ? 'border-brand bg-brand/5' : 'border-line hover:border-brand hover:bg-canvas'"
       [class.pointer-events-none]="busy()"
       [class.opacity-60]="busy()"
@@ -17,8 +26,8 @@
       (drop)="onDrop($event)"
     >
       <svg class="h-8 w-8 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v4h16v-4" /></svg>
-      <span class="text-sm font-semibold">Selecciona o arrastra uno o varios PDFs</span>
-      <span class="text-xs text-muted">Plantillas locales: Pichincha (Cuenta y Visa) y Titanium Visa · Análisis con IA para otros bancos</span>
+      <span class="text-sm font-semibold">Selecciona o arrastra tus PDFs</span>
+      <span class="text-xs text-muted">Se procesan localmente en tu navegador</span>
     </label>
     <input
       id="pdf-file"
@@ -30,24 +39,11 @@
       (change)="onFilesSelected($event)"
     />
 
-    <label class="mt-3 inline-flex cursor-pointer items-center gap-2 text-xs text-muted">
-      <input
-        type="checkbox"
-        class="h-4 w-4 accent-[var(--color-ai)]"
-        [checked]="useAiFallback()"
-        [disabled]="busy()"
-        (change)="useAiFallback.set($any($event.target).checked)"
-      />
-      <span>
-        Si un PDF no coincide con una plantilla local, analizar sus líneas <strong class="text-fg">anonimizadas</strong> con IA automáticamente.
-      </span>
-    </label>
-
     @if (parsing()) {
       <div class="mt-4 space-y-2">
         <div class="flex items-center justify-between gap-2 text-xs text-muted">
           <span class="truncate">
-            Procesando PDFs localmente ({{ parseCurrent() }} de {{ parseTotal() }})@if (parsingFileName(); as name) { · {{ name }} }
+            Leyendo {{ parseCurrent() }}/{{ parseTotal() }}@if (parsingFileName(); as name) { · {{ name }} }
           </span>
           <span class="money font-semibold">{{ parsePercent() }}%</span>
         </div>
@@ -58,27 +54,26 @@
     }
   </section>
 
-  <!-- Panel de lote y destino -->
+  <!-- Cola de importación -->
   @if (items().length > 0) {
     <section class="card flex flex-col gap-5">
-      <!-- Resumen y acciones del lote -->
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
         <div>
           <h3 class="text-base font-bold">
-            Cola de importación
+            Archivos
             <span class="money ml-2 inline-flex min-w-6 items-center justify-center rounded-full bg-line px-2 py-0.5 align-middle text-xs font-semibold text-muted">{{ stats().totalFiles }}</span>
           </h3>
           <p class="mt-0.5 text-xs text-muted">
             <span class="money font-medium text-fg">{{ stats().readyFiles }}</span> listo(s) ·
-            <span class="money font-medium text-fg">{{ stats().selectedMovements }}</span> movimiento(s) seleccionado(s)
+            <span class="money font-medium text-fg">{{ stats().selectedMovements }}</span> movs.
             @if (stats().importedFiles > 0) {
-              · <span class="text-gain font-medium">{{ stats().importedFiles }} importado(s)</span>
+              · <span class="font-medium text-gain">{{ stats().importedFiles }} importado(s)</span>
             }
             @if (stats().duplicateFiles > 0) {
-              · <span class="text-caution font-medium">{{ stats().duplicateFiles }} ya existía(n)</span>
+              · <span class="font-medium text-caution">{{ stats().duplicateFiles }} ya existía(n)</span>
             }
             @if (stats().errorFiles > 0) {
-              · <span class="text-loss font-medium">{{ stats().errorFiles }} con error</span>
+              · <span class="font-medium text-loss">{{ stats().errorFiles }} error</span>
             }
           </p>
         </div>
@@ -89,15 +84,15 @@
             </button>
           }
           <button type="button" class="btn btn-ghost !py-1.5 text-xs text-loss" [disabled]="busy()" (click)="clearAll()">
-            Limpiar cola
+            Limpiar
           </button>
         </div>
       </div>
 
-      <!-- Filtro por banco y destino global del lote -->
+      <!-- Destino, saldo y botón principal -->
       <div class="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-end">
-        <div class="md:col-span-4">
-          <label class="field-label" for="import-bank-filter">Filtrar por banco</label>
+        <div class="md:col-span-3">
+          <label class="field-label" for="import-bank-filter">Banco</label>
           <select
             id="import-bank-filter"
             class="field"
@@ -105,16 +100,16 @@
             (ngModelChange)="onBankFilterChange($event)"
             [disabled]="busy()"
           >
-            <option value="">Todos los bancos ({{ store.banks().length }})</option>
+            <option value="">Todos</option>
             @for (bank of store.banks(); track bank.id) {
               <option [value]="bank.id">{{ bank.name }}</option>
             }
           </select>
         </div>
 
-        <div class="md:col-span-5">
+        <div class="md:col-span-4">
           <div class="flex items-center justify-between gap-2">
-            <label class="field-label" for="import-global-target">Destino del lote (cuenta o tarjeta)</label>
+            <label class="field-label" for="import-global-target">Cuenta o tarjeta</label>
             @if (globalTarget() && hasCustomTargets()) {
               <button
                 type="button"
@@ -133,7 +128,7 @@
             (ngModelChange)="globalTarget.set($event)"
             [disabled]="busy()"
           >
-            <option value="">Selecciona cuenta o tarjeta...</option>
+            <option value="">Selecciona destino...</option>
             @if (filteredAccounts().length > 0) {
               <optgroup label="Cuentas">
                 @for (acc of filteredAccounts(); track acc.id) {
@@ -151,7 +146,22 @@
           </select>
         </div>
 
-        <div class="flex gap-2 md:col-span-3">
+        <div class="md:col-span-3">
+          <label class="field-label" for="import-balance-mode">Saldo de cuentas</label>
+          <select
+            id="import-balance-mode"
+            class="field"
+            [ngModel]="balanceImpactMode()"
+            (ngModelChange)="balanceImpactMode.set($event)"
+            [disabled]="busy()"
+          >
+            <option value="auto">Automático</option>
+            <option value="none">Solo historial</option>
+            <option value="all">Aplicar al saldo</option>
+          </select>
+        </div>
+
+        <div class="md:col-span-2">
           <button
             type="button"
             class="btn btn-primary w-full"
@@ -159,7 +169,7 @@
             (click)="confirmBatchImport()"
           >
             @if (saving()) {
-              Importando {{ importCurrent() }}/{{ importTotal() }}...
+              {{ importCurrent() }}/{{ importTotal() }}...
             } @else {
               Importar ({{ stats().readyFiles }})
             }
@@ -167,35 +177,14 @@
         </div>
       </div>
 
-      <!-- Control de impacto sobre el saldo actual de las cuentas -->
-      <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-canvas/60 px-3.5 py-2.5 text-xs">
-        <div class="min-w-0 flex-1">
-          <span class="font-semibold text-fg">Saldo de cuentas:</span>
-          <span class="ml-1.5 text-muted">{{ balanceImpactHint() }}</span>
-        </div>
-        <select
-          class="field !w-auto !py-1.5 text-xs"
-          aria-label="Impacto en el saldo de cuentas"
-          [ngModel]="balanceImpactMode()"
-          (ngModelChange)="balanceImpactMode.set($event)"
-          [disabled]="busy()"
-        >
-          <option value="auto">Automático (según fecha de saldo)</option>
-          <option value="none">No modificar saldos (solo historial)</option>
-          <option value="all">Aplicar todo al saldo actual</option>
-        </select>
-      </div>
-
       @if (stats().readyFiles > 0 && stats().missingTargetFiles > 0) {
-        <p class="text-xs text-caution">
-          Selecciona un destino del lote (o asigna un destino individual a cada archivo pendiente) para habilitar la importación.
-        </p>
+        <p class="text-xs text-caution">Elige una cuenta o tarjeta destino para importar.</p>
       }
 
       @if (saving()) {
         <div class="space-y-1.5">
           <div class="flex items-center justify-between text-xs text-muted">
-            <span>Importando estados de cuenta en cola...</span>
+            <span>Importando...</span>
             <span class="money font-semibold">{{ importCurrent() }} / {{ importTotal() }} ({{ importPercent() }}%)</span>
           </div>
           <div class="h-2 overflow-hidden rounded-full bg-line">
@@ -204,7 +193,7 @@
         </div>
       }
 
-      <!-- Lista de archivos en cola -->
+      <!-- Lista de archivos -->
       <div class="flex flex-col gap-3">
         @for (item of items(); track item.id) {
           <div class="rounded-2xl border border-line bg-canvas/40">
@@ -214,7 +203,7 @@
                 class="h-4 w-4 shrink-0 accent-[var(--color-primary)]"
                 [checked]="item.included"
                 [disabled]="busy() || !isImportable(item)"
-                [attr.aria-label]="'Incluir archivo ' + item.fileName"
+                [attr.aria-label]="'Incluir ' + item.fileName"
                 (change)="toggleIncluded(item.id, $any($event.target).checked)"
               />
 
@@ -223,7 +212,7 @@
                   <span class="truncate text-sm font-semibold" [title]="item.fileName">{{ item.fileName }}</span>
 
                   @if (item.parsed; as p) {
-                    <span class="rounded-full bg-surface px-2 py-0.5 text-[11px] font-medium text-muted border border-line">
+                    <span class="rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] font-medium text-muted">
                       {{ p.parserName }}
                     </span>
                     <span class="money text-xs text-muted">{{ p.statementPeriod }}</span>
@@ -243,16 +232,16 @@
 
                 @if (isBalanceMatched(item)) {
                   <p class="money mt-1 text-xs font-medium text-gain">
-                    ✓ Saldo cuadrado con el PDF (${{ item.result?.pdfClosingBalance | number: '1.2-2' }})
+                    ✓ Saldo cuadrado (${{ item.result?.pdfClosingBalance | number: '1.2-2' }})
                   </p>
                 } @else if (hasBalanceDiscrepancy(item)) {
                   <p class="money mt-1 text-xs text-caution">
-                    Saldo final PDF: ${{ item.result?.pdfClosingBalance | number: '1.2-2' }} · Tu cuenta en Kairos: ${{ item.result?.accountBalanceAfter | number: '1.2-2' }} (diferencia: {{ (item.result?.balanceDiscrepancy ?? 0) > 0 ? '+' : '' }}${{ item.result?.balanceDiscrepancy | number: '1.2-2' }})
+                    PDF: ${{ item.result?.pdfClosingBalance | number: '1.2-2' }} · Kairos: ${{ item.result?.accountBalanceAfter | number: '1.2-2' }} ({{ (item.result?.balanceDiscrepancy ?? 0) > 0 ? '+' : '' }}${{ item.result?.balanceDiscrepancy | number: '1.2-2' }})
                   </p>
                 }
                 @if ((item.result?.needsReview ?? 0) > 0) {
                   <p class="mt-0.5 text-[11px] text-muted">
-                    {{ item.result?.needsReview }} movimiento(s) con glosa genérica (ej. <em>TRANSFERENCIA INTERNET</em>) quedaron marcados para revisar en Movimientos.
+                    {{ item.result?.needsReview }} movimiento(s) por revisar en Movimientos.
                   </p>
                 }
 
@@ -266,7 +255,6 @@
                 }
               </div>
 
-              <!-- Estado del archivo -->
               <div class="flex flex-wrap items-center gap-2">
                 @switch (item.status) {
                   @case ('ready') {
@@ -277,7 +265,7 @@
                   }
                   @case ('imported') {
                     <span class="money rounded-full bg-gain/15 px-2.5 py-0.5 text-[11px] font-semibold text-gain">
-                      Importado (+{{ item.result?.imported ?? 0 }}@if ((item.result?.historical ?? 0) > 0 && (item.result?.balanceUpdated ?? 0) === 0) { , historial }@else if ((item.result?.historical ?? 0) > 0) { , {{ item.result?.historical }} hist. }@if ((item.result?.skipped ?? 0) > 0) { , {{ item.result?.skipped }} dup. })
+                      +{{ item.result?.imported ?? 0 }} guardado(s)@if ((item.result?.skipped ?? 0) > 0) { · {{ item.result?.skipped }} dup. }
                     </span>
                   }
                   @case ('duplicate') {
@@ -294,10 +282,9 @@
                   }
                 }
 
-                <!-- Destino individual (opcional, por defecto usa el del lote) -->
-                @if (isImportable(item)) {
+                @if (isImportable(item) && items().length > 1) {
                   <select
-                    class="field !w-auto max-w-[240px] !py-1 text-xs"
+                    class="field !w-auto max-w-[220px] !py-1 text-xs"
                     [attr.aria-label]="'Destino para ' + item.fileName"
                     [ngModel]="item.target"
                     (ngModelChange)="setItemTarget(item.id, $event)"
@@ -305,9 +292,9 @@
                   >
                     <option value="">
                       @if (globalTarget()) {
-                        Destino del lote ({{ targetDisplayLabel(globalTarget()) }})
+                        Mismo destino ({{ targetDisplayLabel(globalTarget()) }})
                       } @else {
-                        Usar destino del lote...
+                        Usar destino general
                       }
                     </option>
                     @if (item.target && !isTargetInCurrentFilter(item.target)) {
@@ -347,14 +334,14 @@
                     class="btn btn-ghost !px-2 !py-1 text-xs"
                     (click)="toggleExpanded(item.id)"
                   >
-                    {{ item.expanded ? 'Ocultar' : 'Revisar' }}
+                    {{ item.expanded ? 'Ocultar' : 'Ver' }}
                   </button>
                 }
 
                 <button
                   type="button"
                   class="btn btn-ghost !p-1 text-xs text-muted hover:text-loss"
-                  title="Quitar de la cola"
+                  title="Quitar"
                   [attr.aria-label]="'Quitar ' + item.fileName"
                   [disabled]="busy()"
                   (click)="removeItem(item.id)"
@@ -364,13 +351,12 @@
               </div>
             </div>
 
-            <!-- Detalle expandible del archivo -->
+            <!-- Detalle expandible -->
             @if (item.expanded && item.parsed; as data) {
-              <div class="border-t border-line bg-surface p-3.5 rounded-b-2xl">
-                <div class="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-                  <span>Huella: <code>{{ data.fileHash.slice(0, 12) }}...</code></span>
-                  @if (data.transactions.length > 0) {
-                    <label class="inline-flex cursor-pointer items-center gap-1.5 font-medium text-fg">
+              <div class="rounded-b-2xl border-t border-line bg-surface p-3.5">
+                @if (data.transactions.length > 0) {
+                  <div class="mb-2.5 flex justify-end">
+                    <label class="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-muted hover:text-fg">
                       <input
                         type="checkbox"
                         class="h-3.5 w-3.5 accent-[var(--color-primary)]"
@@ -378,19 +364,17 @@
                         [disabled]="busy() || !isImportable(item)"
                         (change)="toggleAllTx(item, $any($event.target).checked)"
                       />
-                      Seleccionar todos los movimientos
+                      Seleccionar todos
                     </label>
-                  }
-                </div>
+                  </div>
 
-                @if (data.transactions.length > 0) {
                   <div class="overflow-x-auto rounded-xl border border-line">
                     <table class="w-full text-sm">
                       <thead>
                         <tr class="border-b border-line text-left text-xs uppercase tracking-wide text-muted">
-                          <th class="px-3 py-2">Incluir</th>
+                          <th class="w-10 px-3 py-2"></th>
                           <th class="px-3 py-2">Fecha</th>
-                          <th class="px-3 py-2">Descripción (anonimizada)</th>
+                          <th class="px-3 py-2">Descripción</th>
                           <th class="px-3 py-2">Tipo</th>
                           <th class="px-3 py-2 text-right">Monto</th>
                         </tr>
@@ -409,11 +393,11 @@
                               />
                             </td>
                             <td class="money whitespace-nowrap px-3 py-2">{{ tx.transaction_date }}</td>
-                            <td class="min-w-[220px] px-3 py-2">
+                            <td class="min-w-[200px] px-3 py-2">
                               <input class="field !py-1" [(ngModel)]="tx.description" [disabled]="busy() || !isImportable(item)" />
                               @if (tx.isGenericGloss && (tx.transaction_type === 'expense' || tx.transaction_type === 'income')) {
                                 <span class="mt-1 inline-block rounded-full bg-caution/15 px-2 py-0.5 text-[10px] font-semibold text-caution">
-                                  Glosa genérica — ¿es traspaso a tu cuenta flexible?
+                                  Revisar tipo
                                 </span>
                               }
                             </td>
@@ -427,8 +411,8 @@
                               >
                                 <option value="expense">Gasto</option>
                                 <option value="income">Ingreso</option>
-                                <option value="transfer_out">Traspaso (salida)</option>
-                                <option value="transfer_in">Traspaso (entrada)</option>
+                                <option value="transfer_out">A otra cuenta mía</option>
+                                <option value="transfer_in">De otra cuenta mía</option>
                                 <option value="card_payment">Pago de tarjeta</option>
                               </select>
                               @if (tx.transaction_type === 'transfer_out' || tx.transaction_type === 'transfer_in') {
@@ -436,9 +420,9 @@
                                   class="field mt-1.5 !py-1 text-xs"
                                   [(ngModel)]="tx.counterpart_account_id"
                                   [disabled]="busy() || !isImportable(item)"
-                                  aria-label="Cuenta contraparte del traspaso"
+                                  aria-label="Otra cuenta involucrada"
                                 >
-                                  <option [ngValue]="null">Sin contraparte (solo esta cuenta)</option>
+                                  <option [ngValue]="null">Otra cuenta (opcional)</option>
                                   @for (cAcc of counterpartAccountsFor(item); track cAcc.id) {
                                     <option [value]="cAcc.id">{{ accountLabel(cAcc) }}</option>
                                   }
@@ -452,7 +436,7 @@
                     </table>
                   </div>
                 } @else {
-                  <p class="mb-2 text-sm text-caution">No se extrajeron movimientos. Revisa las líneas detectadas:</p>
+                  <p class="mb-2 text-xs text-caution">No se detectaron movimientos:</p>
                   <pre class="max-h-52 overflow-auto rounded-xl bg-fg/90 p-3 text-xs text-canvas">{{ data.rawLinesPreview.join('\n') }}</pre>
                 }
               </div>
