@@ -1,5 +1,6 @@
 <div class="card !p-0 overflow-hidden">
   <div class="flex flex-col gap-3 border-b border-line p-4">
+    <!-- Fila 1: búsqueda, rango de fechas y acción principal -->
     <div class="flex flex-wrap items-end gap-3">
       @if (searchText()) {
         <div class="min-w-[180px] flex-1">
@@ -8,26 +9,10 @@
             id="dt-search"
             type="search"
             class="field"
-            placeholder="Buscar..."
+            placeholder="Comercio, cuenta o tarjeta..."
             [ngModel]="query()"
             (ngModelChange)="setQuery($event)"
           />
-        </div>
-      }
-      @for (f of resolvedFilters(); track f.key) {
-        <div class="min-w-[140px]">
-          <label class="field-label" [for]="'dt-f-' + f.key">{{ f.label }}</label>
-          <select
-            class="field"
-            [id]="'dt-f-' + f.key"
-            [ngModel]="filterValues()[f.key] ?? ''"
-            (ngModelChange)="setFilter(f.key, $event)"
-          >
-            <option value="">Todos</option>
-            @for (o of f.options; track o.value) {
-              <option [value]="o.value">{{ o.label }}</option>
-            }
-          </select>
         </div>
       }
       @if (dateField()) {
@@ -43,7 +28,7 @@
               <button
                 type="button"
                 class="btn btn-ghost shrink-0 !px-2 !py-2 text-xs text-muted hover:text-fg"
-                title="Quitar filtro de fechas (ver todo)"
+                title="Ver todas las fechas"
                 (click)="clearDates()"
               >
                 Todo
@@ -52,8 +37,49 @@
           </div>
         </div>
       }
-      <div class="ml-auto"><ng-content select="[table-actions]" /></div>
+      <div class="ml-auto flex items-center gap-2"><ng-content select="[table-actions]" /></div>
     </div>
+
+    <!-- Fila 2: filtros compactos -->
+    @if (resolvedFilters().length > 0) {
+      <div class="flex flex-wrap items-end gap-3">
+        @for (f of resolvedFilters(); track f.key) {
+          <div class="min-w-[150px] flex-1 sm:max-w-[240px]">
+            <label class="field-label" [for]="'dt-f-' + f.key">{{ f.label }}</label>
+            <select
+              class="field"
+              [id]="'dt-f-' + f.key"
+              [ngModel]="filterValues()[f.key] ?? ''"
+              (ngModelChange)="setFilter(f.key, $event)"
+            >
+              <option value="">Todos</option>
+              @if (f.groups.length > 0) {
+                @for (g of f.groups; track g.label) {
+                  <optgroup [label]="g.label">
+                    @for (o of g.options; track o.value) {
+                      <option [value]="o.value">{{ o.label }}</option>
+                    }
+                  </optgroup>
+                }
+              } @else {
+                @for (o of f.options; track o.value) {
+                  <option [value]="o.value">{{ o.label }}</option>
+                }
+              }
+            </select>
+          </div>
+        }
+        @if (hasActiveDropdownFilters()) {
+          <button
+            type="button"
+            class="btn btn-ghost !px-2.5 !py-2 text-xs text-muted hover:text-fg"
+            (click)="clearDropdownFilters()"
+          >
+            Limpiar filtros
+          </button>
+        }
+      </div>
+    }
   </div>
 
   @if (selectable() && selectedCount() > 0) {

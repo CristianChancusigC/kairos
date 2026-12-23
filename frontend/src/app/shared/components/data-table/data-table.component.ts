@@ -13,7 +13,12 @@ export interface TableColumn {
 }
 
 export type FilterValues = Record<string, string | undefined>;
-export type FilterOption = { value: string; label: string };
+export type FilterOption = { value: string; label: string; group?: string };
+
+export interface FilterOptionGroup {
+  label: string;
+  options: FilterOption[];
+}
 
 export interface TableFilter<T> {
   key: string;
@@ -165,12 +170,39 @@ export class DataTableComponent<T> {
 
   readonly resolvedFilters = computed(() => {
     const values = this.filterValues();
-    return this.filters().map((f) => ({
-      key: f.key,
-      label: f.label,
-      options: typeof f.options === 'function' ? f.options(values) : f.options,
-    }));
+    return this.filters().map((f) => {
+      const options = typeof f.options === 'function' ? f.options(values) : f.options;
+      const groups: FilterOptionGroup[] = [];
+      const hasGroups = options.some((o) => Boolean(o.group));
+      if (hasGroups) {
+        const byGroup = new Map<string, FilterOption[]>();
+        for (const o of options) {
+          const g = o.group ?? 'Otros';
+          const list = byGroup.get(g) ?? [];
+          list.push(o);
+          byGroup.set(g, list);
+        }
+        for (const [label, opts] of byGroup.entries()) {
+          groups.push({ label, options: opts });
+        }
+      }
+      return {
+        key: f.key,
+        label: f.label,
+        options,
+        groups,
+      };
+    });
   });
+
+  readonly hasActiveDropdownFilters = computed(() =>
+    Object.values(this.filterValues()).some((v) => Boolean(v)),
+  );
+
+  clearDropdownFilters(): void {
+    this.filterValues.set({});
+    this.page.set(1);
+  }
 
   setFilter(key: string, value: string): void {
     this.filterValues.update((v) => ({ ...v, [key]: value }));

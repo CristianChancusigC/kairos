@@ -328,16 +328,16 @@
           <label class="field-label" for="rec-reason">¿A qué corresponde esta diferencia?</label>
           <select id="rec-reason" class="field" [(ngModel)]="reconcileReason" name="reconcileReason">
             @if (reconcileDelta() > 0) {
-              <option value="interest">Intereses / rendimientos ganados (cuenta como ingreso)</option>
+              <option value="interest">Intereses ganados</option>
             }
-            <option value="transfer">Traspaso desde / hacia otra cuenta propia (no es gasto ni ingreso)</option>
-            <option value="adjustment">Solo ajuste manual de saldo (no afecta gráficas)</option>
+            <option value="transfer">Movimiento entre mis cuentas</option>
+            <option value="adjustment">Ajuste manual de saldo</option>
           </select>
         </div>
 
         @if (reconcileReason === 'transfer') {
           <div>
-            <label class="field-label" for="rec-counter">Otra cuenta del traspaso</label>
+            <label class="field-label" for="rec-counter">Otra cuenta involucrada</label>
             <select id="rec-counter" class="field" [(ngModel)]="reconcileCounterpartId" name="reconcileCounterpartId" required>
               <option value="">Selecciona la otra cuenta...</option>
               @for (opt of reconcileCounterparts(); track opt.id) {

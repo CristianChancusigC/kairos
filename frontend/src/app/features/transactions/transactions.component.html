@@ -1,6 +1,6 @@
 <div class="flex flex-col gap-4">
   <app-data-table
-    [rows]="store.transactions()"
+    [rows]="visibleRows()"
     [columns]="columns"
     [filters]="filters()"
     [searchText]="searchText"
@@ -12,8 +12,19 @@
     [(selectedIds)]="selectedIds"
     [loading]="store.loading() && store.transactions().length === 0"
     emptyTitle="Sin movimientos"
-    emptyDescription="No hay movimientos que coincidan. Registra uno o ajusta los filtros."
+    emptyDescription="Ajusta las fechas o registra un movimiento."
   >
+    @if (pendingReviewCount() > 0 || onlyNeedsReview()) {
+      <button
+        table-actions
+        type="button"
+        class="btn !py-2 text-xs"
+        [class]="onlyNeedsReview() ? 'border-caution bg-caution/15 text-caution' : 'text-caution'"
+        (click)="onlyNeedsReview.set(!onlyNeedsReview())"
+      >
+        Por revisar ({{ pendingReviewCount() }})
+      </button>
+    }
     <button table-actions type="button" class="btn btn-primary" (click)="openNewDialog()">+ Movimiento</button>
     <button selection-actions type="button" class="btn btn-ghost !p-1.5 text-loss" [disabled]="deleting()" aria-label="Eliminar seleccionados" title="Eliminar seleccionados" (click)="removeSelected()"><app-icon name="trash" /></button>
 
@@ -32,7 +43,7 @@
               <button
                 type="button"
                 class="rounded-full bg-caution/15 px-2 py-0.5 text-[10px] font-semibold text-caution hover:bg-caution/25"
-                title="Glosa genérica sin correo: haz clic para reclasificar o confirmar"
+                title="Haz clic para reclasificar o confirmar"
                 (click)="openReclassify(tx)"
               >
                 Revisar
@@ -157,17 +168,14 @@
     </div>
     @if (txTarget.startsWith('account:')) {
       <div class="sm:col-span-2">
-        <label class="flex cursor-pointer items-center gap-2 rounded-xl border border-line bg-canvas/60 px-3 py-2 text-xs">
+        <label class="flex cursor-pointer items-center gap-2 text-xs text-fg">
           <input
             type="checkbox"
             class="h-4 w-4 accent-[var(--color-primary)]"
             [(ngModel)]="txAffectsBalance"
             name="txAffectsBalance"
           />
-          <span>
-            <strong class="text-fg">Actualizar saldo actual de la cuenta</strong>
-            <span class="block text-[11px] text-muted">Desmárcalo si estás anotando un movimiento antiguo ya reflejado en tu saldo.</span>
-          </span>
+          <span>Actualizar saldo de la cuenta</span>
         </label>
       </div>
     }
@@ -187,22 +195,22 @@
       </div>
 
       <div>
-        <label class="field-label" for="rec-type">Clasificación correcta</label>
+        <label class="field-label" for="rec-type">Tipo de movimiento</label>
         <select id="rec-type" class="field" [(ngModel)]="reclassifyType" name="reclassifyType">
           @if (tx.account_id) {
-            <option value="transfer">Traspaso interno (entre mis cuentas — no cuenta como gasto ni ingreso)</option>
+            <option value="transfer">Movimiento entre mis cuentas</option>
           }
-          <option value="card_payment">Pago de tarjeta de crédito (no duplica gastos)</option>
-          <option value="expense">Gasto real</option>
-          <option value="income">Ingreso real</option>
+          <option value="card_payment">Pago de tarjeta</option>
+          <option value="expense">Gasto</option>
+          <option value="income">Ingreso</option>
         </select>
       </div>
 
       @if (reclassifyType === 'transfer' && tx.account_id) {
         <div>
-          <label class="field-label" for="rec-counter-acc">Cuenta contraparte (ej. Cuenta Flexible)</label>
+          <label class="field-label" for="rec-counter-acc">Otra cuenta</label>
           <select id="rec-counter-acc" class="field" [(ngModel)]="reclassifyCounterpartId" name="reclassifyCounterpartId" required>
-            <option value="">Selecciona cuenta contraparte...</option>
+            <option value="">Selecciona cuenta...</option>
             @for (acc of reclassifyCounterparts(); track acc.id) {
               <option [value]="acc.id">{{ accountLabel(acc) }}</option>
             }
@@ -215,7 +223,7 @@
             [(ngModel)]="reclassifyUpdateCounterpart"
             name="reclassifyUpdateCounterpart"
           />
-          <span>Actualizar también el saldo de la cuenta contraparte (si este movimiento afectó saldo).</span>
+          <span>Actualizar saldo de la otra cuenta</span>
         </label>
       }
 

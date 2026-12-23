@@ -9,6 +9,7 @@ import { errorDetail, formatMoney, localTodayIso } from '../../core/utils/format
 import { ActionMenuComponent, ActionMenuItem } from '../../shared/components/action-menu/action-menu.component';
 import {
   DataTableComponent,
+  FilterOption,
   TableColumn,
   TableFilter,
 } from '../../shared/components/data-table/data-table.component';
@@ -66,14 +67,58 @@ export class TransactionsComponent {
     return this.store.accounts().filter((a) => a.id !== accId);
   });
 
+  readonly onlyNeedsReview = signal(false);
+  readonly pendingReviewCount = computed(
+    () => this.store.transactions().filter((tx) => Boolean(tx.needs_review)).length,
+  );
+  readonly visibleRows = computed(() => {
+    const all = this.store.transactions();
+    return this.onlyNeedsReview() ? all.filter((tx) => Boolean(tx.needs_review)) : all;
+  });
+
   readonly filters = computed<TableFilter<Transaction>[]>(() => [
+    {
+      key: 'bank',
+      label: 'Banco',
+      options: this.store.banks().map((b) => ({ value: b.id, label: b.name })),
+      predicate: (tx, v) => this.bankOf(tx) === v,
+    },
+    {
+      key: 'origin',
+      label: 'Cuenta o tarjeta',
+      options: (values) => {
+        const bankId = values['bank'];
+        const accOpts: FilterOption[] = this.store
+          .accounts()
+          .filter((a) => !bankId || a.bank_id === bankId)
+          .map((a) => ({
+            value: `account:${a.id}`,
+            label: this.accountLabel(a),
+            group: 'Cuentas',
+          }));
+        const cardOpts: FilterOption[] = this.store
+          .cards()
+          .filter((c) => !bankId || c.bank_id === bankId)
+          .map((c) => ({
+            value: `card:${c.id}`,
+            label: this.cardLabel(c),
+            group: 'Tarjetas',
+          }));
+        return [...accOpts, ...cardOpts];
+      },
+      predicate: (tx, v) => {
+        if (v.startsWith('account:')) return tx.account_id === v.slice('account:'.length);
+        if (v.startsWith('card:')) return tx.card_id === v.slice('card:'.length);
+        return true;
+      },
+    },
     {
       key: 'type',
       label: 'Tipo',
       options: [
         { value: 'income', label: 'Ingreso' },
         { value: 'expense', label: 'Gasto' },
-        { value: 'transfer', label: 'Traspaso interno' },
+        { value: 'transfer', label: 'Entre mis cuentas' },
         { value: 'card_payment', label: 'Pago de tarjeta' },
         { value: 'balance_adjustment', label: 'Ajuste de saldo' },
       ],
@@ -83,38 +128,6 @@ export class TransactionsComponent {
         }
         return tx.transaction_type === v;
       },
-    },
-    {
-      key: 'review',
-      label: 'Revisión',
-      options: [{ value: 'pending', label: 'Pendientes de revisar' }],
-      predicate: (tx, v) => (v === 'pending' ? Boolean(tx.needs_review) : true),
-    },
-    {
-      key: 'bank',
-      label: 'Banco',
-      options: this.store.banks().map((b) => ({ value: b.id, label: b.name })),
-      predicate: (tx, v) => this.bankOf(tx) === v,
-    },
-    {
-      key: 'account',
-      label: 'Cuenta',
-      options: (values) =>
-        this.store
-          .accounts()
-          .filter((a) => !values['bank'] || a.bank_id === values['bank'])
-          .map((a) => ({ value: a.id, label: this.accountLabel(a) })),
-      predicate: (tx, v) => tx.account_id === v,
-    },
-    {
-      key: 'card',
-      label: 'Tarjeta',
-      options: (values) =>
-        this.store
-          .cards()
-          .filter((c) => !values['bank'] || c.bank_id === values['bank'])
-          .map((c) => ({ value: c.id, label: this.cardLabel(c) })),
-      predicate: (tx, v) => tx.card_id === v,
     },
     {
       key: 'category',
@@ -220,8 +233,8 @@ export class TransactionsComponent {
       {
         income: 'Ingreso',
         expense: 'Gasto',
-        transfer_in: 'Traspaso (entrada)',
-        transfer_out: 'Traspaso (salida)',
+        transfer_in: 'De cuenta propia',
+        transfer_out: 'A cuenta propia',
         card_payment: 'Pago de tarjeta',
         balance_adjustment: 'Ajuste de saldo',
       }[tx.transaction_type] ?? tx.transaction_type
@@ -262,7 +275,7 @@ export class TransactionsComponent {
     const tx = this.reclassifyTarget();
     if (!tx) return;
     if (this.reclassifyType === 'transfer' && !this.reclassifyCounterpartId) {
-      this.toast.error('Selecciona la otra cuenta del traspaso interno.');
+      this.toast.error('Selecciona la otra cuenta involucrada.');
       return;
     }
 

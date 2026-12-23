@@ -157,7 +157,7 @@ export class AccountsComponent {
       return;
     }
     if (this.reconcileReason === 'transfer' && !this.reconcileCounterpartId) {
-      this.toast.error('Selecciona la otra cuenta involucrada en el traspaso.');
+      this.toast.error('Selecciona la otra cuenta involucrada.');
       return;
     }
     this.run(

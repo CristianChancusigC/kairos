@@ -147,4 +147,62 @@ describe('TransactionsComponent', () => {
       affects_balance: false,
     });
   });
+
+  it('unifica cuentas y tarjetas en un solo filtro y usa etiquetas claras para movimientos entre cuentas', () => {
+    const fixture = TestBed.createComponent(TransactionsComponent);
+    const comp = fixture.componentInstance;
+
+    const filterKeys = comp.filters().map((f) => f.key);
+    expect(filterKeys).toContain('origin');
+    expect(filterKeys).not.toContain('account');
+    expect(filterKeys).not.toContain('card');
+
+    const originFilter = comp.filters().find((f) => f.key === 'origin')!;
+    const allOpts = typeof originFilter.options === 'function' ? originFilter.options({}) : originFilter.options;
+    expect(allOpts.map((o) => `${o.group}:${o.value}`)).toEqual([
+      'Cuentas:account:a1',
+      'Cuentas:account:a2',
+      'Tarjetas:card:c1',
+    ]);
+
+    const b2Opts =
+      typeof originFilter.options === 'function' ? originFilter.options({ bank: 'b2' }) : originFilter.options;
+    expect(b2Opts.map((o) => o.value)).toEqual(['account:a2']);
+
+    expect(
+      comp.typeLabel({
+        id: 't1',
+        account_id: 'a1',
+        card_id: null,
+        category_id: null,
+        transfer_group_id: null,
+        transaction_date: '2026-12-10',
+        reference_number: null,
+        description: 'Envío',
+        amount: '50.00',
+        currency: 'USD',
+        transaction_type: 'transfer_out',
+        source: 'manual',
+        notes: null,
+      }),
+    ).toBe('A cuenta propia');
+
+    expect(
+      comp.typeLabel({
+        id: 't2',
+        account_id: 'a2',
+        card_id: null,
+        category_id: null,
+        transfer_group_id: null,
+        transaction_date: '2026-12-10',
+        reference_number: null,
+        description: 'Recibido',
+        amount: '50.00',
+        currency: 'USD',
+        transaction_type: 'transfer_in',
+        source: 'manual',
+        notes: null,
+      }),
+    ).toBe('De cuenta propia');
+  });
 });
