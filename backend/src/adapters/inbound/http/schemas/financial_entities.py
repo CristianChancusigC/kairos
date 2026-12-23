@@ -64,6 +64,20 @@ class AccountResponse(BaseModel):
     is_active: bool
 
 
+class AccountBalanceReconcileRequest(BaseModel):
+    actual_balance: Decimal
+    reason: Literal["interest", "transfer", "adjustment"] = "interest"
+    counterpart_account_id: uuid.UUID | None = None
+    reconcile_date: date | None = None
+    notes: str | None = Field(default=None, max_length=255)
+
+
+class AccountBalanceReconcileResponse(BaseModel):
+    account: AccountResponse
+    delta: Decimal
+    transaction_id: uuid.UUID | None = None
+
+
 # --- Payment Cards ---
 CardType = Literal["credit", "debit"]
 

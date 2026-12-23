@@ -6,6 +6,7 @@ import { FinanceStore } from '../../core/state/finance.store';
 import { ConfirmService } from '../../core/ui/confirm.service';
 import { ToastService } from '../../core/ui/toast.service';
 import { errorDetail, formatMoney, localTodayIso } from '../../core/utils/format';
+import { ActionMenuComponent, ActionMenuItem } from '../../shared/components/action-menu/action-menu.component';
 import {
   DataTableComponent,
   TableColumn,
@@ -17,7 +18,14 @@ import { NumericOnlyDirective } from '../../shared/directives/numeric-only.direc
 
 @Component({
   selector: 'app-transactions',
-  imports: [FormsModule, DataTableComponent, IconComponent, ModalComponent, NumericOnlyDirective],
+  imports: [
+    FormsModule,
+    ActionMenuComponent,
+    DataTableComponent,
+    IconComponent,
+    ModalComponent,
+    NumericOnlyDirective,
+  ],
   templateUrl: './transactions.component.html',
 })
 export class TransactionsComponent {
@@ -39,7 +47,24 @@ export class TransactionsComponent {
     { key: 'category', label: 'Categoría' },
     { key: 'type', label: 'Tipo' },
     { key: 'amount', label: 'Monto', align: 'right' },
+    { key: 'actions', label: '', align: 'right', hideLabelOnCard: true },
   ];
+
+  readonly rowMenu: ActionMenuItem[] = [
+    { id: 'reclassify', label: 'Reclasificar', icon: 'swap' },
+  ];
+
+  readonly reclassifyTarget = signal<Transaction | null>(null);
+  reclassifyType: 'expense' | 'income' | 'card_payment' | 'transfer' = 'transfer';
+  reclassifyCounterpartId = '';
+  reclassifyDescription = '';
+  reclassifyNotes = '';
+  reclassifyUpdateCounterpart = true;
+
+  readonly reclassifyCounterparts = computed(() => {
+    const accId = this.reclassifyTarget()?.account_id;
+    return this.store.accounts().filter((a) => a.id !== accId);
+  });
 
   readonly filters = computed<TableFilter<Transaction>[]>(() => [
     {
@@ -48,8 +73,22 @@ export class TransactionsComponent {
       options: [
         { value: 'income', label: 'Ingreso' },
         { value: 'expense', label: 'Gasto' },
+        { value: 'transfer', label: 'Traspaso interno' },
+        { value: 'card_payment', label: 'Pago de tarjeta' },
+        { value: 'balance_adjustment', label: 'Ajuste de saldo' },
       ],
-      predicate: (tx, v) => (v === 'income' ? this.isIncome(tx) : !this.isIncome(tx)),
+      predicate: (tx, v) => {
+        if (v === 'transfer') {
+          return tx.transaction_type === 'transfer_in' || tx.transaction_type === 'transfer_out';
+        }
+        return tx.transaction_type === v;
+      },
+    },
+    {
+      key: 'review',
+      label: 'Revisión',
+      options: [{ value: 'pending', label: 'Pendientes de revisar' }],
+      predicate: (tx, v) => (v === 'pending' ? Boolean(tx.needs_review) : true),
     },
     {
       key: 'bank',
@@ -90,6 +129,12 @@ export class TransactionsComponent {
 
   readonly searchText = (tx: Transaction): string => `${tx.description} ${this.origin(tx)}`;
   readonly dateField = (tx: Transaction): string => tx.transaction_date;
+  readonly defaultDateTo = localTodayIso();
+  readonly defaultDateFrom = (() => {
+    const d = new Date();
+    d.setMonth(d.getMonth() - 1);
+    return localTodayIso(d);
+  })();
 
   // Filtros y selección de cuenta/tarjeta en el modal "Registrar movimiento"
   readonly txBankFilterId = signal('');
@@ -161,8 +206,88 @@ export class TransactionsComponent {
     return tx.transaction_type === 'income' || tx.transaction_type === 'transfer_in';
   }
 
+  isNeutralType(tx: Transaction): boolean {
+    return (
+      tx.transaction_type === 'transfer_in' ||
+      tx.transaction_type === 'transfer_out' ||
+      tx.transaction_type === 'card_payment' ||
+      tx.transaction_type === 'balance_adjustment'
+    );
+  }
+
   typeLabel(tx: Transaction): string {
-    return { income: 'Ingreso', expense: 'Gasto', transfer_in: 'Transferencia (entrada)', transfer_out: 'Transferencia (salida)' }[tx.transaction_type];
+    return (
+      {
+        income: 'Ingreso',
+        expense: 'Gasto',
+        transfer_in: 'Traspaso (entrada)',
+        transfer_out: 'Traspaso (salida)',
+        card_payment: 'Pago de tarjeta',
+        balance_adjustment: 'Ajuste de saldo',
+      }[tx.transaction_type] ?? tx.transaction_type
+    );
+  }
+
+  typeBadgeClass(tx: Transaction): string {
+    if (tx.transaction_type === 'income') return 'bg-gain/15 text-gain';
+    if (tx.transaction_type === 'expense') return 'bg-loss/15 text-loss';
+    if (tx.transaction_type === 'transfer_in' || tx.transaction_type === 'transfer_out') {
+      return 'bg-brand/15 text-brand';
+    }
+    return 'bg-line text-muted';
+  }
+
+  onRowAction(action: string, tx: Transaction): void {
+    if (action === 'reclassify') this.openReclassify(tx);
+  }
+
+  openReclassify(tx: Transaction): void {
+    this.reclassifyTarget.set(tx);
+    this.reclassifyDescription = tx.description;
+    this.reclassifyNotes = tx.notes ?? '';
+    this.reclassifyCounterpartId = '';
+    this.reclassifyUpdateCounterpart = true;
+    if (tx.account_id) {
+      this.reclassifyType = tx.needs_review ? 'transfer' : tx.transaction_type === 'card_payment' ? 'card_payment' : tx.transaction_type === 'income' ? 'income' : 'expense';
+    } else {
+      this.reclassifyType = tx.transaction_type === 'card_payment' ? 'card_payment' : 'expense';
+    }
+  }
+
+  closeReclassify(): void {
+    this.reclassifyTarget.set(null);
+  }
+
+  saveReclassify(): void {
+    const tx = this.reclassifyTarget();
+    if (!tx) return;
+    if (this.reclassifyType === 'transfer' && !this.reclassifyCounterpartId) {
+      this.toast.error('Selecciona la otra cuenta del traspaso interno.');
+      return;
+    }
+
+    this.saving.set(true);
+    this.api
+      .reclassifyTransaction(tx.id, {
+        target_type: this.reclassifyType,
+        counterpart_account_id:
+          this.reclassifyType === 'transfer' ? this.reclassifyCounterpartId : null,
+        description: this.reclassifyDescription.trim() || null,
+        notes: this.reclassifyNotes.trim() || null,
+        update_counterpart_balance: this.reclassifyUpdateCounterpart,
+      })
+      .subscribe({
+        next: () => {
+          this.saving.set(false);
+          this.closeReclassify();
+          this.toast.success('Movimiento reclasificado');
+          this.store.loadAll();
+        },
+        error: (err) => {
+          this.saving.set(false);
+          this.toast.error(errorDetail(err, 'No se pudo reclasificar el movimiento'));
+        },
+      });
   }
 
   bankOf(tx: Transaction): string | undefined {

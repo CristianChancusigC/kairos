@@ -1,12 +1,16 @@
 import uuid
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from src.adapters.inbound.http.auth import get_current_user
+from src.adapters.inbound.http.routers.transactions import _build_fingerprint
 from src.adapters.inbound.http.schemas.financial_entities import (
+    AccountBalanceReconcileRequest,
+    AccountBalanceReconcileResponse,
     AccountCreate,
     AccountResponse,
     AccountUpdate,
@@ -20,9 +24,12 @@ from src.adapters.outbound.persistence.models.identity import (
 )
 from src.adapters.outbound.persistence.models.planning import FinancialGoalModel
 from src.adapters.outbound.persistence.models.transactions import (
+    CategoryModel,
     StatementImportModel,
     TransactionModel,
+    TransferGroupModel,
 )
+from src.domain.enums import TransactionType
 
 router = APIRouter(prefix="/accounts", tags=["Accounts"])
 
@@ -261,3 +268,224 @@ def delete_account(
 
     db.delete(account)
     db.commit()
+
+
+@router.post(
+    "/{account_id}/reconcile-balance", response_model=AccountBalanceReconcileResponse
+)
+def reconcile_account_balance(
+    account_id: uuid.UUID,
+    payload: AccountBalanceReconcileRequest,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AccountBalanceReconcileResponse:
+    """Concilia el saldo real de una cuenta (ej. cuenta flexible) registrando intereses, traspaso o ajuste."""
+    account = db.scalar(
+        select(FinancialAccountModel).where(
+            FinancialAccountModel.id == account_id,
+            FinancialAccountModel.user_id == current_user.id,
+        )
+    )
+    if not account:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Cuenta no encontrada"
+        )
+
+    rec_date = payload.reconcile_date or date.today()
+    actual = payload.actual_balance.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    delta = (actual - account.current_balance).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+
+    if delta == Decimal("0.00"):
+        account.balance_as_of_date = rec_date
+        db.commit()
+        db.refresh(account)
+        return AccountBalanceReconcileResponse(
+            account=AccountResponse.model_validate(account),
+            delta=delta,
+            transaction_id=None,
+        )
+
+    tx_id: uuid.UUID | None = None
+    unique_ref = f"reconcile-{uuid.uuid4().hex[:12]}"
+
+    if payload.reason == "interest":
+        if delta <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Los intereses ganados requieren que el saldo real sea mayor al saldo actual en Kairos.",
+            )
+        interest_cat = db.scalar(
+            select(CategoryModel).where(
+                or_(
+                    CategoryModel.user_id.is_(None),
+                    CategoryModel.user_id == current_user.id,
+                ),
+                func.lower(CategoryModel.name).in_(["intereses", "rendimientos", "ingresos"]),
+            )
+        )
+        desc = (payload.notes or "Intereses ganados").strip()[:255]
+        tx = TransactionModel(
+            user_id=current_user.id,
+            account_id=account.id,
+            category_id=interest_cat.id if interest_cat else None,
+            transaction_date=rec_date,
+            reference_number=unique_ref,
+            description=desc,
+            amount=delta,
+            currency="USD",
+            transaction_type=TransactionType.INCOME.value,
+            source="manual",
+            affects_balance=True,
+            needs_review=False,
+            fingerprint_hash=_build_fingerprint(
+                current_user.id,
+                account.id,
+                rec_date,
+                delta,
+                TransactionType.INCOME.value,
+                desc,
+                unique_ref,
+            ),
+            notes="Conciliación de saldo (intereses)",
+        )
+        db.add(tx)
+        db.flush()
+        tx_id = tx.id
+        account.current_balance = actual
+        account.balance_as_of_date = rec_date
+
+    elif payload.reason == "transfer":
+        if not payload.counterpart_account_id or payload.counterpart_account_id == account.id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Selecciona la otra cuenta involucrada en el traspaso.",
+            )
+        counter_acc = db.scalar(
+            select(FinancialAccountModel).where(
+                FinancialAccountModel.id == payload.counterpart_account_id,
+                FinancialAccountModel.user_id == current_user.id,
+            )
+        )
+        if not counter_acc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Cuenta contraparte no encontrada.",
+            )
+        abs_delta = abs(delta)
+        is_inflow = delta > 0
+        main_type = (
+            TransactionType.TRANSFER_IN.value
+            if is_inflow
+            else TransactionType.TRANSFER_OUT.value
+        )
+        counter_type = (
+            TransactionType.TRANSFER_OUT.value
+            if is_inflow
+            else TransactionType.TRANSFER_IN.value
+        )
+        desc = (payload.notes or "Traspaso entre cuentas").strip()[:255]
+        group = TransferGroupModel(
+            user_id=current_user.id,
+            group_type="internal_transfer",
+            notes=desc,
+        )
+        db.add(group)
+        db.flush()
+
+        tx_main = TransactionModel(
+            user_id=current_user.id,
+            account_id=account.id,
+            transfer_group_id=group.id,
+            transaction_date=rec_date,
+            reference_number=unique_ref,
+            description=desc,
+            amount=abs_delta,
+            currency="USD",
+            transaction_type=main_type,
+            source="manual",
+            affects_balance=True,
+            needs_review=False,
+            fingerprint_hash=_build_fingerprint(
+                current_user.id,
+                account.id,
+                rec_date,
+                abs_delta,
+                main_type,
+                desc,
+                str(group.id),
+            ),
+        )
+        tx_counter = TransactionModel(
+            user_id=current_user.id,
+            account_id=counter_acc.id,
+            transfer_group_id=group.id,
+            transaction_date=rec_date,
+            reference_number=unique_ref,
+            description=desc,
+            amount=abs_delta,
+            currency="USD",
+            transaction_type=counter_type,
+            source="manual",
+            affects_balance=True,
+            needs_review=False,
+            fingerprint_hash=_build_fingerprint(
+                current_user.id,
+                counter_acc.id,
+                rec_date,
+                abs_delta,
+                counter_type,
+                desc,
+                str(group.id),
+            ),
+        )
+        db.add_all([tx_main, tx_counter])
+        db.flush()
+        tx_id = tx_main.id
+        account.current_balance = actual
+        account.balance_as_of_date = rec_date
+        if is_inflow:
+            counter_acc.current_balance -= abs_delta
+        else:
+            counter_acc.current_balance += abs_delta
+
+    else:
+        abs_delta = abs(delta)
+        desc = (payload.notes or "Ajuste manual de saldo").strip()[:255]
+        tx = TransactionModel(
+            user_id=current_user.id,
+            account_id=account.id,
+            transaction_date=rec_date,
+            reference_number=unique_ref,
+            description=desc,
+            amount=abs_delta,
+            currency="USD",
+            transaction_type=TransactionType.BALANCE_ADJUSTMENT.value,
+            source="manual",
+            affects_balance=True,
+            needs_review=False,
+            fingerprint_hash=_build_fingerprint(
+                current_user.id,
+                account.id,
+                rec_date,
+                abs_delta,
+                TransactionType.BALANCE_ADJUSTMENT.value,
+                desc,
+                unique_ref,
+            ),
+            notes=f"Ajuste de saldo ({'+' if delta > 0 else '-'}${abs_delta:.2f})",
+        )
+        db.add(tx)
+        db.flush()
+        tx_id = tx.id
+        account.current_balance = actual
+        account.balance_as_of_date = rec_date
+
+    db.commit()
+    db.refresh(account)
+    return AccountBalanceReconcileResponse(
+        account=AccountResponse.model_validate(account),
+        delta=delta,
+        transaction_id=tx_id,
+    )

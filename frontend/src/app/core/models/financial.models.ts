@@ -50,6 +50,20 @@ export type CardType = 'credit' | 'debit';
 
 export type AccountUpdate = Partial<AccountCreate> & { is_active?: boolean };
 
+export interface AccountBalanceReconcileRequest {
+  actual_balance: number;
+  reason: 'interest' | 'transfer' | 'adjustment';
+  counterpart_account_id?: string | null;
+  reconcile_date?: string | null;
+  notes?: string | null;
+}
+
+export interface AccountBalanceReconcileResponse {
+  account: FinancialAccount;
+  delta: string;
+  transaction_id: string | null;
+}
+
 export interface PaymentCard {
   id: string;
   bank_id: string;
@@ -84,9 +98,16 @@ export interface Transaction {
   description: string;
   amount: string;
   currency: string;
-  transaction_type: 'income' | 'expense' | 'transfer_in' | 'transfer_out';
+  transaction_type:
+    | 'income'
+    | 'expense'
+    | 'transfer_in'
+    | 'transfer_out'
+    | 'card_payment'
+    | 'balance_adjustment';
   source: string;
   affects_balance?: boolean;
+  needs_review?: boolean;
   notes: string | null;
 }
 
@@ -97,9 +118,17 @@ export interface TransactionCreate {
   description: string;
   amount: number;
   currency: string;
-  transaction_type: 'income' | 'expense';
+  transaction_type: 'income' | 'expense' | 'card_payment';
   affects_balance?: boolean;
   notes?: string | null;
+}
+
+export interface TransactionReclassifyRequest {
+  target_type: 'expense' | 'income' | 'card_payment' | 'transfer';
+  counterpart_account_id?: string | null;
+  description?: string | null;
+  notes?: string | null;
+  update_counterpart_balance?: boolean;
 }
 
 export interface Category {
@@ -183,6 +212,7 @@ export interface DashboardSummary {
   monthly_income: string;
   monthly_expenses: string;
   net_cash_flow: string;
+  savings_rate_pct?: string | null;
   projected_monthly_expenses: string;
   days_elapsed: number;
   days_in_month: number;
@@ -193,6 +223,7 @@ export interface DashboardSummary {
 }
 
 export interface CashflowSeries {
+  mode?: 'cumulative' | 'monthly_bars';
   labels: string[];
   income: number[];
   expense: number[];

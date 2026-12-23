@@ -94,6 +94,27 @@ def _find_account_by_last4(
     return matches[0] if matches else None
 
 
+def _find_flexible_account(
+    accounts: list[FinancialAccountModel],
+    *,
+    bank_id: uuid.UUID | None,
+    exclude_id: uuid.UUID | None = None,
+) -> FinancialAccountModel | None:
+    """Busca una cuenta de ahorro flexible / programado del mismo banco (o de respaldo)."""
+    hints = ("flexi", "ahorro programado", "flexible", "ahorrar")
+    candidates = [a for a in accounts if a.id != exclude_id]
+    same_bank = [a for a in candidates if bank_id is not None and a.bank_id == bank_id]
+    for pool in (same_bank, candidates):
+        for acc in pool:
+            name_l = acc.name.lower()
+            if any(h in name_l for h in hints):
+                return acc
+        for acc in pool:
+            if acc.account_type == "investment":
+                return acc
+    return None
+
+
 def _resolve_target(
     parsed: ParsedEmailTransaction,
     sender_rule: dict | None,
@@ -284,6 +305,7 @@ def sync_user_gmail(
     )
 
     matched_tx_ids: set[uuid.UUID] = set()
+    account_hints = [f"{a.name} ({a.masked_number})" for a in accounts]
 
     for message_id in pending_ids:
         try:
@@ -293,6 +315,7 @@ def sync_user_gmail(
                 body=msg.body_text,
                 fallback_date=msg.received_date,
                 ai_provider=ai_provider,
+                account_hints=account_hints,
             )
 
             if outcome.status == "ignored" or outcome.transaction is None:
@@ -318,19 +341,36 @@ def sync_user_gmail(
             rule = rules_by_email.get(msg.sender_email)
             account, card = _resolve_target(parsed, rule, accounts, cards)
 
-            # Detección automática de transferencia interna entre cuentas propias (Cuenta A -> Cuenta B)
-            dest_account = (
-                _find_account_by_last4(parsed.destination_last4, accounts)
-                if (account is not None and parsed.transaction_type == TransactionType.EXPENSE)
-                else None
-            )
+            # Detección automática de transferencia interna entre cuentas propias:
+            # 1) Retiro/aporte de FlexiAhorro o Ahorro Programado
+            # 2) Transferencia explícita Cuenta A -> Cuenta B por últimos dígitos
+            origin_account = account
+            dest_account: FinancialAccountModel | None = None
+            if parsed.flexible_transfer == "from_flexible" and account is not None:
+                flex_acc = _find_flexible_account(
+                    accounts, bank_id=account.bank_id, exclude_id=account.id
+                )
+                if flex_acc is not None:
+                    origin_account = flex_acc
+                    dest_account = account
+            elif parsed.flexible_transfer == "to_flexible" and account is not None:
+                flex_acc = _find_flexible_account(
+                    accounts, bank_id=account.bank_id, exclude_id=account.id
+                )
+                if flex_acc is not None:
+                    origin_account = account
+                    dest_account = flex_acc
+            elif account is not None and parsed.transaction_type == TransactionType.EXPENSE:
+                dest_account = _find_account_by_last4(parsed.destination_last4, accounts)
+
             is_internal_transfer = (
-                account is not None
+                origin_account is not None
                 and dest_account is not None
-                and dest_account.id != account.id
+                and dest_account.id != origin_account.id
             )
 
-            if is_internal_transfer and account is not None and dest_account is not None:
+            if is_internal_transfer and origin_account is not None and dest_account is not None:
+                account = origin_account
                 fp_out = _build_fingerprint(
                     user_id=config.user_id,
                     target_id=account.id,
@@ -485,7 +525,12 @@ def sync_user_gmail(
                 )
                 continue
 
-            # Movimiento normal (gasto o ingreso)
+            # Movimiento normal (gasto, ingreso o pago de tarjeta desde cuenta)
+            effective_tx_type = (
+                TransactionType.CARD_PAYMENT.value
+                if (parsed.is_card_payment and account is not None and card is None)
+                else parsed.transaction_type
+            )
             account_id = account.id if account else None
             card_id = card.id if card else None
             target_id = account_id or card_id or config.user_id
@@ -496,14 +541,18 @@ def sync_user_gmail(
                 target_id=target_id,
                 tx_date=parsed.transaction_date,
                 amount=parsed.amount,
-                tx_type=parsed.transaction_type,
+                tx_type=effective_tx_type,
                 description=parsed.description,
                 reference_number=parsed.reference_number,
             )
 
             matching_types = (
-                [TransactionType.EXPENSE.value, TransactionType.TRANSFER_OUT.value]
-                if parsed.transaction_type == TransactionType.EXPENSE
+                [
+                    TransactionType.EXPENSE.value,
+                    TransactionType.TRANSFER_OUT.value,
+                    TransactionType.CARD_PAYMENT.value,
+                ]
+                if effective_tx_type in (TransactionType.EXPENSE.value, TransactionType.CARD_PAYMENT.value)
                 else [TransactionType.INCOME.value, TransactionType.TRANSFER_IN.value]
             )
             fuzzy_match = find_fuzzy_duplicate_transaction(
@@ -511,7 +560,7 @@ def sync_user_gmail(
                 user_id=config.user_id,
                 amount=parsed.amount,
                 transaction_date=parsed.transaction_date,
-                transaction_type=parsed.transaction_type,
+                transaction_type=effective_tx_type,
                 allowed_types=matching_types,
                 account_id=account_id,
                 card_id=card_id,
@@ -568,7 +617,7 @@ def sync_user_gmail(
                 description=parsed.description,
                 amount=parsed.amount,
                 currency="USD",
-                transaction_type=parsed.transaction_type,
+                transaction_type=effective_tx_type,
                 source="gmail",
                 affects_balance=affects,
                 fingerprint_hash=fp,
@@ -577,7 +626,7 @@ def sync_user_gmail(
             db.flush()
 
             if account is not None and affects:
-                if parsed.transaction_type == TransactionType.INCOME:
+                if effective_tx_type == TransactionType.INCOME.value:
                     account.current_balance += parsed.amount
                 else:
                     account.current_balance -= parsed.amount

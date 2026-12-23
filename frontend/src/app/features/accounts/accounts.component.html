@@ -93,7 +93,7 @@
                 <p class="truncate font-semibold">{{ acc.name }}</p>
                 <p class="text-xs text-muted">{{ bankNames().get(acc.bank_id) ?? 'Banco' }} · {{ acc.masked_number }}</p>
               </div>
-              <div class="flex shrink-0 items-center gap-1"><span class="rounded-full bg-canvas px-2 py-0.5 text-[11px] font-medium text-muted">{{ accountTypeLabel(acc.account_type) }}</span><app-action-menu [items]="editDeleteMenu" [ariaLabel]="'Opciones para ' + acc.name" (selected)="onAccountAction($event, acc)" /></div>
+              <div class="flex shrink-0 items-center gap-1"><span class="rounded-full bg-canvas px-2 py-0.5 text-[11px] font-medium text-muted">{{ accountTypeLabel(acc.account_type) }}</span><app-action-menu [items]="accountMenu" [ariaLabel]="'Opciones para ' + acc.name" (selected)="onAccountAction($event, acc)" /></div>
             </div>
             <p class="money mt-3 text-2xl font-extrabold tracking-tight">{{ balances.format(acc.current_balance) }}</p>
             @if (acc.balance_as_of_date) {
@@ -281,5 +281,89 @@
   <div modal-footer class="contents">
     <button type="button" class="btn" (click)="close()">Cancelar</button>
     <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="confirmDeleteAccount()">Eliminar cuenta</button>
+  </div>
+</app-modal>
+
+<app-modal [open]="dialog() === 'reconcile-account'" title="Conciliar saldo actual" (closed)="close()">
+  @if (reconcileTarget(); as acc) {
+    <form id="reconcile-form" class="flex flex-col gap-3 text-sm" (ngSubmit)="confirmReconcile()">
+      <div class="rounded-xl border border-line bg-canvas/70 px-3.5 py-2.5 text-xs">
+        <p class="font-semibold text-fg">{{ acc.name }} ({{ acc.masked_number }})</p>
+        <p class="mt-0.5 text-muted">
+          Saldo registrado en Kairos: <strong class="money text-fg">{{ money(acc.current_balance) }}</strong>
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div>
+          <label class="field-label" for="rec-actual">Saldo real en la app ($)</label>
+          <input
+            id="rec-actual"
+            type="number"
+            step="0.01"
+            appNumericOnly
+            [allowNegative]="true"
+            class="field money"
+            [ngModel]="reconcileActualBalance"
+            (ngModelChange)="onReconcileActualChange($event)"
+            name="reconcileActualBalance"
+            required
+          />
+        </div>
+        <div>
+          <label class="field-label" for="rec-date">Fecha</label>
+          <input id="rec-date" type="date" class="field" [(ngModel)]="reconcileDate" name="reconcileDate" />
+        </div>
+      </div>
+
+      @if (reconcileDelta() !== 0) {
+        <div
+          class="money rounded-xl border px-3 py-2 text-xs font-semibold"
+          [class]="reconcileDelta() > 0 ? 'border-gain/30 bg-gain/10 text-gain' : 'border-caution/30 bg-caution/10 text-caution'"
+        >
+          Diferencia detectada: {{ reconcileDelta() > 0 ? '+' : '' }}{{ money(reconcileDelta()) }}
+        </div>
+
+        <div>
+          <label class="field-label" for="rec-reason">¿A qué corresponde esta diferencia?</label>
+          <select id="rec-reason" class="field" [(ngModel)]="reconcileReason" name="reconcileReason">
+            @if (reconcileDelta() > 0) {
+              <option value="interest">Intereses / rendimientos ganados (cuenta como ingreso)</option>
+            }
+            <option value="transfer">Traspaso desde / hacia otra cuenta propia (no es gasto ni ingreso)</option>
+            <option value="adjustment">Solo ajuste manual de saldo (no afecta gráficas)</option>
+          </select>
+        </div>
+
+        @if (reconcileReason === 'transfer') {
+          <div>
+            <label class="field-label" for="rec-counter">Otra cuenta del traspaso</label>
+            <select id="rec-counter" class="field" [(ngModel)]="reconcileCounterpartId" name="reconcileCounterpartId" required>
+              <option value="">Selecciona la otra cuenta...</option>
+              @for (opt of reconcileCounterparts(); track opt.id) {
+                <option [value]="opt.id">{{ bankNames().get(opt.bank_id) ?? 'Banco' }} · {{ opt.name }} ({{ opt.masked_number }})</option>
+              }
+            </select>
+          </div>
+        }
+
+        <div>
+          <label class="field-label" for="rec-notes">Nota / descripción (opcional)</label>
+          <input
+            id="rec-notes"
+            class="field"
+            [(ngModel)]="reconcileNotes"
+            name="reconcileNotes"
+            [placeholder]="reconcileReason === 'interest' ? 'Ej: Intereses FlexiAhorro mes actual' : 'Ej: Ajuste con app del banco'"
+          />
+        </div>
+      } @else {
+        <p class="text-xs text-gain">El saldo coincide con Kairos. Al guardar se actualizará la fecha de referencia.</p>
+      }
+    </form>
+  }
+  <div modal-footer class="contents">
+    <button type="button" class="btn" (click)="close()">Cancelar</button>
+    <button type="submit" form="reconcile-form" class="btn btn-primary" [disabled]="saving()">Guardar conciliación</button>
   </div>
 </app-modal>

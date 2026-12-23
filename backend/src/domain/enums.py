@@ -6,6 +6,8 @@ class TransactionType(StrEnum):
     EXPENSE = "expense"
     TRANSFER_IN = "transfer_in"
     TRANSFER_OUT = "transfer_out"
+    CARD_PAYMENT = "card_payment"
+    BALANCE_ADJUSTMENT = "balance_adjustment"
 
 
 class GoalStatus(StrEnum):

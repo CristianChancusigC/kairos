@@ -5,6 +5,8 @@
     [filters]="filters()"
     [searchText]="searchText"
     [dateField]="dateField"
+    [initialDateFrom]="defaultDateFrom"
+    [initialDateTo]="defaultDateTo"
     [selectable]="true"
     [rowId]="rowId"
     [(selectedIds)]="selectedIds"
@@ -24,7 +26,19 @@
           <span class="text-xs text-muted">{{ origin(tx) }}</span>
         }
         @case ('description') {
-          <span class="font-medium">{{ tx.description }}</span>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="font-medium">{{ tx.description }}</span>
+            @if (tx.needs_review) {
+              <button
+                type="button"
+                class="rounded-full bg-caution/15 px-2 py-0.5 text-[10px] font-semibold text-caution hover:bg-caution/25"
+                title="Glosa genérica sin correo: haz clic para reclasificar o confirmar"
+                (click)="openReclassify(tx)"
+              >
+                Revisar
+              </button>
+            }
+          </div>
         }
         @case ('category') {
           <select
@@ -42,13 +56,23 @@
         @case ('type') {
           <span
             class="rounded-full px-2 py-0.5 text-[11px] font-semibold"
-            [class]="isIncome(tx) ? 'bg-gain/15 text-gain' : 'bg-loss/15 text-loss'"
+            [class]="typeBadgeClass(tx)"
           >{{ typeLabel(tx) }}</span>
         }
         @case ('amount') {
-          <strong class="money whitespace-nowrap" [class]="isIncome(tx) ? 'text-gain' : 'text-loss'">
+          <strong
+            class="money whitespace-nowrap"
+            [class]="isNeutralType(tx) ? 'text-muted' : (isIncome(tx) ? 'text-gain' : 'text-loss')"
+          >
             {{ isIncome(tx) ? '+' : '−' }}{{ money(tx.amount) }}
           </strong>
+        }
+        @case ('actions') {
+          <app-action-menu
+            [items]="rowMenu"
+            [ariaLabel]="'Opciones para ' + tx.description"
+            (selected)="onRowAction($event, tx)"
+          />
         }
       }
     </ng-template>
@@ -151,5 +175,63 @@
   <div modal-footer class="contents">
     <button type="button" class="btn" (click)="dialogOpen.set(false)">Cancelar</button>
     <button type="submit" form="tx-form" class="btn btn-primary" [disabled]="saving() || !txTarget">Registrar</button>
+  </div>
+</app-modal>
+
+<app-modal [open]="reclassifyTarget() !== null" title="Reclasificar movimiento" (closed)="closeReclassify()">
+  @if (reclassifyTarget(); as tx) {
+    <form id="reclassify-form" class="flex flex-col gap-3 text-sm" (ngSubmit)="saveReclassify()">
+      <div class="rounded-xl border border-line bg-canvas/70 px-3.5 py-2.5 text-xs">
+        <p class="font-semibold text-fg">{{ origin(tx) }}</p>
+        <p class="money mt-0.5 text-muted">{{ tx.transaction_date }} · {{ money(tx.amount) }}</p>
+      </div>
+
+      <div>
+        <label class="field-label" for="rec-type">Clasificación correcta</label>
+        <select id="rec-type" class="field" [(ngModel)]="reclassifyType" name="reclassifyType">
+          @if (tx.account_id) {
+            <option value="transfer">Traspaso interno (entre mis cuentas — no cuenta como gasto ni ingreso)</option>
+          }
+          <option value="card_payment">Pago de tarjeta de crédito (no duplica gastos)</option>
+          <option value="expense">Gasto real</option>
+          <option value="income">Ingreso real</option>
+        </select>
+      </div>
+
+      @if (reclassifyType === 'transfer' && tx.account_id) {
+        <div>
+          <label class="field-label" for="rec-counter-acc">Cuenta contraparte (ej. Cuenta Flexible)</label>
+          <select id="rec-counter-acc" class="field" [(ngModel)]="reclassifyCounterpartId" name="reclassifyCounterpartId" required>
+            <option value="">Selecciona cuenta contraparte...</option>
+            @for (acc of reclassifyCounterparts(); track acc.id) {
+              <option [value]="acc.id">{{ accountLabel(acc) }}</option>
+            }
+          </select>
+        </div>
+        <label class="flex cursor-pointer items-center gap-2 text-xs text-muted">
+          <input
+            type="checkbox"
+            class="h-4 w-4 accent-[var(--color-primary)]"
+            [(ngModel)]="reclassifyUpdateCounterpart"
+            name="reclassifyUpdateCounterpart"
+          />
+          <span>Actualizar también el saldo de la cuenta contraparte (si este movimiento afectó saldo).</span>
+        </label>
+      }
+
+      <div>
+        <label class="field-label" for="rec-desc">Descripción</label>
+        <input id="rec-desc" class="field" [(ngModel)]="reclassifyDescription" name="reclassifyDescription" maxlength="255" />
+      </div>
+
+      <div>
+        <label class="field-label" for="rec-notes">Notas (opcional)</label>
+        <input id="rec-notes" class="field" [(ngModel)]="reclassifyNotes" name="reclassifyNotes" maxlength="500" />
+      </div>
+    </form>
+  }
+  <div modal-footer class="contents">
+    <button type="button" class="btn" (click)="closeReclassify()">Cancelar</button>
+    <button type="submit" form="reclassify-form" class="btn btn-primary" [disabled]="saving()">Guardar clasificación</button>
   </div>
 </app-modal>

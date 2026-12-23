@@ -286,6 +286,36 @@ def test_parse_produbanco_flexiahorro_withdrawal():
     assert outcome.transaction.description == "Retiro de dinero de FlexiAhorro"
     assert outcome.transaction.transaction_type == "income"
     assert outcome.transaction.last4 == "0374"
+    assert outcome.transaction.flexible_transfer == "from_flexible"
+
+
+def test_parse_pichincha_flat_table_keeps_origin_last4_and_comprobante():
+    body = """
+    Transferencia exitosa
+    Hola, TITULAR PRUEBA, te compartimos el detalle.
+    Monto: $3.7
+    Cuenta de origen: ******4432
+    Beneficiario: OTRO USUARIO
+    Cuenta destino: ******1964
+    Fecha: 20/12/2026
+    Concepto: Huevos
+    Nro comprobante: 107303674
+    """
+    outcome = parse_email_transaction(
+        subject="NOTIFICACION BANCO PICHINCHA",
+        body=body,
+        fallback_date=date(2026, 12, 20),
+        ai_provider=None,
+    )
+    assert outcome.status == "parsed"
+    assert outcome.method == "regex"
+    assert outcome.transaction is not None
+    assert outcome.transaction.amount == Decimal("3.70")
+    assert outcome.transaction.transaction_date == date(2026, 12, 20)
+    assert outcome.transaction.description == "Huevos"
+    assert outcome.transaction.last4 == "4432"
+    assert outcome.transaction.destination_last4 == "1964"
+    assert outcome.transaction.reference_number == "107303674"
 
 
 def test_non_transactional_otp_email_is_ignored_without_llm():

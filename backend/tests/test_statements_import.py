@@ -10,6 +10,10 @@ from src.adapters.inbound.http.schemas.statements import (
     StatementImportCreate,
     StatementTransactionItem,
 )
+from src.adapters.outbound.persistence.reconciliation import (
+    enrich_transaction_from_pdf,
+    is_generic_gloss,
+)
 
 
 class _FakeScalars:
@@ -223,6 +227,102 @@ def test_dashboard_cashflow_all_and_specific_month():
         account_id=None,
     )
     assert res.has_data is True
+    assert res.mode == "monthly_bars"
     assert res.labels == ["ene 26", "feb 26", "mar 26"]
     assert res.income == [1200.0, 0.0, 0.0]
     assert res.expense == [300.5, 0.0, 150.0]
+
+    # En 30D con mes específico devuelve serie diaria acumulada (techo de ingresos vs gasto progresivo)
+    res_cum = get_dashboard_cashflow(
+        current_user=user,
+        db=_FakeCashflowDB(
+            [
+                (date(2026, 1, 1), "income", Decimal("1000.00")),
+                (date(2026, 1, 2), "expense", Decimal("50.00")),
+                (date(2026, 1, 5), "expense", Decimal("150.00")),
+            ]
+        ),
+        period="30D",
+        month_year="2026-01",
+        bank_id=None,
+        account_id=None,
+    )
+    assert res_cum.mode == "cumulative"
+    assert res_cum.has_data is True
+    assert res_cum.income[0] == 1000.0
+    assert res_cum.income[-1] == 1000.0
+    assert res_cum.expense[0] == 0.0
+    assert res_cum.expense[1] == 50.0
+    assert res_cum.expense[-1] == 200.0
+
+
+def test_enrich_transaction_from_pdf_preserves_specific_email_description():
+    tx = SimpleNamespace(
+        import_id=None,
+        reference_number=None,
+        account_id=None,
+        card_id=None,
+        description="Huevos",
+        notes=None,
+    )
+    acc_id = uuid.uuid4()
+    was_unassigned = enrich_transaction_from_pdf(
+        tx,
+        import_id=uuid.uuid4(),
+        pdf_description="TRANSFERENCIA INTERNET",
+        pdf_reference="107303674",
+        account_id=acc_id,
+        card_id=None,
+    )
+    assert was_unassigned is True
+    assert tx.account_id == acc_id
+    assert tx.description == "Huevos"
+    assert tx.notes == "PDF: TRANSFERENCIA INTERNET"
+    assert is_generic_gloss("TRANSFERENCIA INTERNET") is True
+    assert is_generic_gloss("Huevos") is False
+
+
+def test_import_statement_card_payment_needs_review_and_closing_discrepancy():
+    user = SimpleNamespace(id=uuid.uuid4())
+    account = SimpleNamespace(
+        id=uuid.uuid4(),
+        current_balance=Decimal("1000.00"),
+        balance_as_of_date=date(2026, 11, 1),
+    )
+    db = _FakeDB(account)
+
+    res = import_statement(
+        payload=StatementImportCreate(
+            account_id=account.id,
+            card_id=None,
+            file_hash="e" * 64,
+            statement_period="2026-12",
+            opening_balance=Decimal("1000.00"),
+            closing_balance=Decimal("50.00"),
+            balance_impact_mode="auto",
+            transactions=[
+                StatementTransactionItem(
+                    transaction_date=date(2026, 11, 16),
+                    description="40596127-VISA BP -5K-27413908855",
+                    amount=Decimal("650.00"),
+                    transaction_type="card_payment",
+                    reference_number="78201612",
+                ),
+                StatementTransactionItem(
+                    transaction_date=date(2026, 11, 17),
+                    description="TRANSFERENCIA INTERNET",
+                    amount=Decimal("300.00"),
+                    transaction_type="expense",
+                    reference_number="88011086",
+                ),
+            ],
+        ),
+        current_user=user,
+        db=db,
+    )
+
+    assert res.records_imported == 2
+    assert res.needs_review_count == 1
+    assert account.current_balance == Decimal("50.00")
+    assert res.pdf_closing_balance == Decimal("50.00")
+    assert res.balance_discrepancy == Decimal("0.00")

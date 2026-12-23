@@ -3,6 +3,8 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import type {
+  AccountBalanceReconcileRequest,
+  AccountBalanceReconcileResponse,
   AccountCreate,
   AccountUpdate,
   AutoCategorizeResponse,
@@ -28,6 +30,7 @@ import type {
   PurchaseSimulationResponse,
   Transaction,
   TransactionCreate,
+  TransactionReclassifyRequest,
   UserProfile,
   UserProfileUpdate,
 } from '../models/financial.models';
@@ -85,6 +88,16 @@ export class FinancialApiService {
     return this.http.delete<void>(`${this.apiUrl}/accounts/${id}${query}`);
   }
 
+  reconcileAccountBalance(
+    accountId: string,
+    payload: AccountBalanceReconcileRequest,
+  ): Observable<AccountBalanceReconcileResponse> {
+    return this.http.post<AccountBalanceReconcileResponse>(
+      `${this.apiUrl}/accounts/${accountId}/reconcile-balance`,
+      payload,
+    );
+  }
+
   // Cards
   getCards(): Observable<PaymentCard[]> {
     return this.http.get<PaymentCard[]>(`${this.apiUrl}/cards`);
@@ -132,6 +145,13 @@ export class FinancialApiService {
     return this.http.patch<Transaction>(`${this.apiUrl}/transactions/${txId}/category`, {
       category_id: categoryId,
     });
+  }
+
+  reclassifyTransaction(
+    txId: string,
+    payload: TransactionReclassifyRequest,
+  ): Observable<Transaction> {
+    return this.http.post<Transaction>(`${this.apiUrl}/transactions/${txId}/reclassify`, payload);
   }
 
   // Budgets
@@ -226,11 +246,13 @@ export class FinancialApiService {
     sanitizedLines: string[],
   ): Observable<{
     statement_period: string;
+    opening_balance?: string | number | null;
+    closing_balance?: string | number | null;
     transactions: {
       transaction_date: string;
       description: string;
       amount: string | number;
-      transaction_type: 'income' | 'expense';
+      transaction_type: 'income' | 'expense' | 'card_payment';
       reference_number: string | null;
       installment_current: number | null;
       installment_total: number | null;
@@ -238,11 +260,13 @@ export class FinancialApiService {
   }> {
     return this.http.post<{
       statement_period: string;
+      opening_balance?: string | number | null;
+      closing_balance?: string | number | null;
       transactions: {
         transaction_date: string;
         description: string;
         amount: string | number;
-        transaction_type: 'income' | 'expense';
+        transaction_type: 'income' | 'expense' | 'card_payment';
         reference_number: string | null;
         installment_current: number | null;
         installment_total: number | null;
@@ -258,15 +282,23 @@ export class FinancialApiService {
     card_id?: string | null;
     file_hash: string;
     statement_period: string;
+    period_start?: string | null;
+    period_end?: string | null;
+    opening_balance?: number | null;
+    closing_balance?: number | null;
+    minimum_payment?: number | null;
+    payment_due_date?: string | null;
     balance_impact_mode?: BalanceImpactMode;
     transactions: {
       transaction_date: string;
       description: string;
       amount: number;
-      transaction_type: 'income' | 'expense';
+      transaction_type: 'income' | 'expense' | 'transfer_out' | 'transfer_in' | 'card_payment';
       reference_number: string | null;
       installment_current: number | null;
       installment_total: number | null;
+      counterpart_account_id?: string | null;
+      needs_review?: boolean;
     }[];
   }): Observable<{
     id: string;
@@ -274,6 +306,10 @@ export class FinancialApiService {
     records_skipped: number;
     balance_updated_count?: number;
     historical_count?: number;
+    needs_review_count?: number;
+    pdf_closing_balance?: string | null;
+    account_balance_after?: string | null;
+    balance_discrepancy?: string | null;
     status: string;
   }> {
     return this.http.post<{
@@ -282,6 +318,10 @@ export class FinancialApiService {
       records_skipped: number;
       balance_updated_count?: number;
       historical_count?: number;
+      needs_review_count?: number;
+      pdf_closing_balance?: string | null;
+      account_balance_after?: string | null;
+      balance_discrepancy?: string | null;
       status: string;
     }>(`${this.apiUrl}/statements/import`, payload);
   }

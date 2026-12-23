@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,7 @@ from src.adapters.inbound.http.schemas.transactions import (
     TransactionBulkDeleteResponse,
     TransactionCategoryUpdate,
     TransactionCreate,
+    TransactionReclassifyRequest,
     TransactionResponse,
     TransferCreate,
     TransferResponse,
@@ -29,6 +30,7 @@ from src.adapters.outbound.persistence.models.identity import (
     UserModel,
 )
 from src.adapters.outbound.persistence.models.transactions import (
+    StatementImportModel,
     TransactionModel,
     TransferGroupModel,
 )
@@ -276,8 +278,35 @@ def _revert_balance(db: Session, user_id: uuid.UUID, tx: TransactionModel) -> No
         return
     if tx.transaction_type in (TransactionType.INCOME, TransactionType.TRANSFER_IN):
         account.current_balance -= tx.amount
-    elif tx.transaction_type in (TransactionType.EXPENSE, TransactionType.TRANSFER_OUT):
+    elif tx.transaction_type in (
+        TransactionType.EXPENSE,
+        TransactionType.TRANSFER_OUT,
+        TransactionType.CARD_PAYMENT,
+    ):
         account.current_balance += tx.amount
+
+
+def _cleanup_orphan_statement_imports(
+    db: Session, user_id: uuid.UUID, import_ids: set[uuid.UUID]
+) -> None:
+    """Elimina cabeceras de PDF cuyas transacciones fueron borradas por completo para permitir re-importar."""
+    for imp_id in import_ids:
+        remaining = int(
+            db.scalar(
+                select(func.count(TransactionModel.id)).where(
+                    TransactionModel.user_id == user_id,
+                    TransactionModel.import_id == imp_id,
+                )
+            )
+            or 0
+        )
+        if remaining == 0:
+            db.execute(
+                delete(StatementImportModel).where(
+                    StatementImportModel.user_id == user_id,
+                    StatementImportModel.id == imp_id,
+                )
+            )
 
 
 @router.post("/bulk-delete", response_model=TransactionBulkDeleteResponse)
@@ -295,6 +324,7 @@ def bulk_delete_transactions(
         ).all()
     )
     tx_ids = [tx.id for tx in txs]
+    affected_import_ids = {tx.import_id for tx in txs if tx.import_id is not None}
     if tx_ids:
         # Libera correos de Gmail vinculados a los movimientos eliminados para que puedan re-importarse
         db.execute(
@@ -306,6 +336,9 @@ def bulk_delete_transactions(
     for tx in txs:
         _revert_balance(db, current_user.id, tx)
         db.delete(tx)
+    db.flush()
+    if affected_import_ids:
+        _cleanup_orphan_statement_imports(db, current_user.id, affected_import_ids)
     db.commit()
     return TransactionBulkDeleteResponse(deleted=len(txs))
 
@@ -327,6 +360,7 @@ def delete_transaction(
             status_code=status.HTTP_404_NOT_FOUND, detail="Movimiento no encontrado"
         )
 
+    import_id = tx.import_id
     db.execute(
         delete(ProcessedEmailMessageModel).where(
             ProcessedEmailMessageModel.user_id == current_user.id,
@@ -335,6 +369,9 @@ def delete_transaction(
     )
     _revert_balance(db, current_user.id, tx)
     db.delete(tx)
+    db.flush()
+    if import_id is not None:
+        _cleanup_orphan_statement_imports(db, current_user.id, {import_id})
     db.commit()
 
 @router.patch("/{transaction_id}/category", response_model=TransactionResponse)
@@ -356,6 +393,134 @@ def update_transaction_category(
         )
 
     tx.category_id = payload.category_id
+    db.commit()
+    db.refresh(tx)
+    return tx
+
+
+@router.post("/{transaction_id}/reclassify", response_model=TransactionResponse)
+def reclassify_transaction(
+    transaction_id: uuid.UUID,
+    payload: TransactionReclassifyRequest,
+    current_user: Annotated[UserModel, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> TransactionModel:
+    """Reclasifica un movimiento existente (ej. TRANSFERENCIA INTERNET -> traspaso interno o pago de tarjeta)."""
+    tx = db.scalar(
+        select(TransactionModel).where(
+            TransactionModel.id == transaction_id,
+            TransactionModel.user_id == current_user.id,
+        )
+    )
+    if not tx:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Movimiento no encontrado"
+        )
+
+    if payload.description is not None and payload.description.strip():
+        tx.description = payload.description.strip()[:255]
+    if payload.notes is not None:
+        tx.notes = payload.notes.strip()[:500] or None
+
+    if payload.target_type == "transfer":
+        if not tx.account_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Solo los movimientos de cuentas bancarias pueden convertirse en traspaso interno.",
+            )
+        if not payload.counterpart_account_id or payload.counterpart_account_id == tx.account_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Selecciona una cuenta contraparte distinta a la cuenta origen.",
+            )
+        counter_acc = db.scalar(
+            select(FinancialAccountModel).where(
+                FinancialAccountModel.id == payload.counterpart_account_id,
+                FinancialAccountModel.user_id == current_user.id,
+            )
+        )
+        if not counter_acc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Cuenta contraparte no encontrada.",
+            )
+
+        was_incoming = tx.transaction_type in (
+            TransactionType.INCOME,
+            TransactionType.TRANSFER_IN,
+        )
+        tx.transaction_type = (
+            TransactionType.TRANSFER_IN.value
+            if was_incoming
+            else TransactionType.TRANSFER_OUT.value
+        )
+        tx.category_id = None
+        tx.needs_review = False
+
+        if tx.transfer_group_id is None:
+            group = TransferGroupModel(
+                user_id=current_user.id,
+                group_type="internal_transfer",
+                notes=tx.description[:255],
+            )
+            db.add(group)
+            db.flush()
+            tx.transfer_group_id = group.id
+
+            counter_type = (
+                TransactionType.TRANSFER_OUT.value
+                if was_incoming
+                else TransactionType.TRANSFER_IN.value
+            )
+            counter_affects = bool(
+                tx.affects_balance and payload.update_counterpart_balance
+            )
+            counter_tx = TransactionModel(
+                user_id=current_user.id,
+                account_id=counter_acc.id,
+                transfer_group_id=group.id,
+                transaction_date=tx.transaction_date,
+                reference_number=tx.reference_number,
+                description=tx.description,
+                amount=tx.amount,
+                currency=tx.currency,
+                transaction_type=counter_type,
+                source=tx.source,
+                affects_balance=counter_affects,
+                needs_review=False,
+                fingerprint_hash=_build_fingerprint(
+                    current_user.id,
+                    counter_acc.id,
+                    tx.transaction_date,
+                    tx.amount,
+                    counter_type,
+                    tx.description,
+                    str(group.id),
+                ),
+                notes=tx.notes,
+            )
+            db.add(counter_tx)
+            if counter_affects:
+                if counter_type == TransactionType.TRANSFER_IN.value:
+                    counter_acc.current_balance += tx.amount
+                else:
+                    counter_acc.current_balance -= tx.amount
+
+        db.commit()
+        db.refresh(tx)
+        return tx
+
+    if payload.target_type == "card_payment":
+        tx.transaction_type = TransactionType.CARD_PAYMENT.value
+        tx.category_id = None
+        tx.needs_review = False
+        db.commit()
+        db.refresh(tx)
+        return tx
+
+    # Confirmar como gasto o ingreso normal
+    tx.transaction_type = payload.target_type
+    tx.needs_review = False
     db.commit()
     db.refresh(tx)
     return tx

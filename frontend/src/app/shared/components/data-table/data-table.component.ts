@@ -39,6 +39,8 @@ export class DataTableComponent<T> {
   readonly searchText = input<((row: T) => string) | null>(null);
   readonly filters = input<TableFilter<T>[]>([]);
   readonly dateField = input<((row: T) => string) | null>(null);
+  readonly initialDateFrom = input('');
+  readonly initialDateTo = input('');
   readonly pageSizes = input<number[]>([10, 25, 50]);
   readonly loading = input(false);
   readonly emptyTitle = input('Sin resultados');
@@ -100,7 +102,20 @@ export class DataTableComponent<T> {
   readonly pageSomeSelected = computed(() => !this.pageAllSelected() && this.pageRows().some((r) => this.selectedSet().has(this.idOf(r))));
   readonly allFilteredSelected = computed(() => this.filtered().length > 0 && this.filtered().every((r) => this.selectedSet().has(this.idOf(r))));
 
+  private datesInitialized = false;
+
   constructor() {
+    // Inicializa el rango de fechas por defecto una sola vez cuando el padre provee initialDateFrom/To.
+    effect(() => {
+      const initFrom = this.initialDateFrom();
+      const initTo = this.initialDateTo();
+      if (!this.datesInitialized && (initFrom || initTo)) {
+        this.datesInitialized = true;
+        if (initFrom) this.dateFrom.set(initFrom);
+        if (initTo) this.dateTo.set(initTo);
+      }
+    });
+
     // Descarta ids que ya no existen (p. ej. tras eliminar o recargar).
     effect(() => {
       const fn = this.rowId();
@@ -171,6 +186,12 @@ export class DataTableComponent<T> {
 
   setDate(kind: 'from' | 'to', value: string): void {
     (kind === 'from' ? this.dateFrom : this.dateTo).set(value);
+    this.page.set(1);
+  }
+
+  clearDates(): void {
+    this.dateFrom.set('');
+    this.dateTo.set('');
     this.page.set(1);
   }
 

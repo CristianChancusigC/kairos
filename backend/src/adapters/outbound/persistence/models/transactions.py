@@ -170,6 +170,9 @@ class TransactionModel(Base):
     affects_balance: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=text("true"), nullable=False
     )
+    needs_review: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
+    )
     installment_current: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     installment_total: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     fingerprint_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)

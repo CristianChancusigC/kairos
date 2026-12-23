@@ -48,6 +48,7 @@ class DashboardSummaryResponse(BaseModel):
     monthly_income: Decimal
     monthly_expenses: Decimal
     net_cash_flow: Decimal
+    savings_rate_pct: Decimal | None = None
     projected_monthly_expenses: Decimal
     days_elapsed: int
     days_in_month: int
@@ -58,6 +59,7 @@ class DashboardSummaryResponse(BaseModel):
 
 
 class CashflowSeriesResponse(BaseModel):
+    mode: Literal["cumulative", "monthly_bars"] = "monthly_bars"
     labels: list[str]
     income: list[float]
     expense: list[float]

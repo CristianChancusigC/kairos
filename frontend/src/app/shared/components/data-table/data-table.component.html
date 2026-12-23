@@ -37,7 +37,19 @@
         </div>
         <div>
           <label class="field-label" for="dt-to">Hasta</label>
-          <input id="dt-to" type="date" class="field" [ngModel]="dateTo()" (ngModelChange)="setDate('to', $event)" />
+          <div class="flex items-center gap-1.5">
+            <input id="dt-to" type="date" class="field" [ngModel]="dateTo()" (ngModelChange)="setDate('to', $event)" />
+            @if (dateFrom() || dateTo()) {
+              <button
+                type="button"
+                class="btn btn-ghost shrink-0 !px-2 !py-2 text-xs text-muted hover:text-fg"
+                title="Quitar filtro de fechas (ver todo)"
+                (click)="clearDates()"
+              >
+                Todo
+              </button>
+            }
+          </div>
         </div>
       }
       <div class="ml-auto"><ng-content select="[table-actions]" /></div>

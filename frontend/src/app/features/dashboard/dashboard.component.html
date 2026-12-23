@@ -136,7 +136,7 @@
         label="Flujo neto"
         [value]="balances.format(s.net_cash_flow)"
         [tone]="net() >= 0 ? 'income' : 'expense'"
-        [hint]="periodBadge()"
+        [hint]="netFlowHint()"
       />
       <app-stat-card
         [label]="fifthCardLabel()"
@@ -170,12 +170,22 @@
       } @else if (!evolution().hasData) {
         <app-empty-state title="Sin movimientos en este periodo" description="Registra ingresos o gastos, o elige un periodo más amplio (como Todo)." />
       } @else {
-        <div class="mb-3 flex gap-4 text-xs text-muted">
-          <span class="flex items-center gap-1.5"><i class="h-2.5 w-2.5 rounded-full bg-gain"></i>Ingresos</span>
-          <span class="flex items-center gap-1.5"><i class="h-2.5 w-2.5 rounded-full bg-loss"></i>Gastos</span>
+        <div class="mb-3 flex flex-wrap gap-4 text-xs text-muted">
+          <span class="flex items-center gap-1.5">
+            <i class="h-2.5 w-2.5 rounded-full bg-gain"></i>
+            {{ evolution().mode === 'cumulative' ? 'Ingresos acumulados' : 'Ingresos del mes' }}
+          </span>
+          <span class="flex items-center gap-1.5">
+            <i class="h-2.5 w-2.5 rounded-full bg-loss"></i>
+            {{ evolution().mode === 'cumulative' ? 'Gastos acumulados' : 'Gastos reales del mes' }}
+          </span>
         </div>
         <div class="h-64 sm:h-72">
-          <app-line-chart [labels]="evolution().labels" [series]="evolutionSeries()" ariaLabel="Ingresos contra gastos en el tiempo" />
+          @if (evolution().mode === 'cumulative') {
+            <app-line-chart [labels]="evolution().labels" [series]="evolutionSeries()" ariaLabel="Ingresos acumulados contra gastos acumulados" />
+          } @else {
+            <app-bar-chart [labels]="evolution().labels" [series]="evolutionBarSeries()" ariaLabel="Comparativo mensual de ingresos y gastos" />
+          }
         </div>
       }
     </section>

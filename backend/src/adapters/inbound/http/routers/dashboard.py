@@ -195,6 +195,11 @@ def get_dashboard_summary(
                 uncategorized_spent += tx.amount
 
     net_cash_flow = monthly_income - monthly_expenses
+    savings_rate_pct = (
+        _q2((net_cash_flow / monthly_income) * Decimal(100))
+        if monthly_income > 0
+        else None
+    )
 
     if is_all_time:
         months_covered = len(distinct_months)
@@ -383,6 +388,7 @@ def get_dashboard_summary(
         monthly_income=_q2(monthly_income),
         monthly_expenses=_q2(monthly_expenses),
         net_cash_flow=_q2(net_cash_flow),
+        savings_rate_pct=savings_rate_pct,
         projected_monthly_expenses=projected_expenses,
         days_elapsed=days_elapsed,
         days_in_month=days_in_month,
@@ -408,12 +414,16 @@ _MONTH_SHORT_ES = (
     "nov",
     "dic",
 )
-_PERIOD_CONFIG: dict[str, tuple[int, Literal["day", "week", "month"]]] = {
-    "30D": (29, "day"),
-    "3M": (89, "week"),
-    "6M": (179, "month"),
-    "1A": (364, "month"),
+_MONTHS_BACK_BY_PERIOD: dict[str, int] = {
+    "3M": 3,
+    "6M": 6,
+    "1A": 12,
 }
+
+
+def _shift_month(year: int, month: int, delta_months: int) -> tuple[int, int]:
+    total = (year * 12 + (month - 1)) + delta_months
+    return total // 12, (total % 12) + 1
 
 
 def _bucket_key(d: date, bucket: Literal["day", "week", "month"]) -> str:
@@ -444,20 +454,24 @@ def get_dashboard_cashflow(
     bank_id: uuid.UUID | None = Query(default=None),
     account_id: uuid.UUID | None = Query(default=None),
 ) -> CashflowSeriesResponse:
-    """Serie histórica de ingresos vs. gastos calculada directamente en BD (sin límite de filas)."""
+    """
+    Serie histórica de ingresos vs. gastos reales (excluyendo traspasos y pagos de TC):
+    - En '30D': curva diaria ACUMULADA ('cumulative') ideal para salario mensual único.
+    - En '3M'/'6M'/'1A'/'ALL': totales mensuales agrupados ('monthly_bars').
+    """
     scope_conditions, empty_scope = _build_scope_conditions(
         db, current_user.id, bank_id, account_id
     )
+    default_mode: Literal["cumulative", "monthly_bars"] = (
+        "cumulative" if period == "30D" else "monthly_bars"
+    )
     if empty_scope:
-        return CashflowSeriesResponse(labels=[], income=[], expense=[], has_data=False)
+        return CashflowSeriesResponse(
+            mode=default_mode, labels=[], income=[], expense=[], has_data=False
+        )
 
     today = date.today()
     is_specific_month = bool(month_year and month_year != "all")
-    if is_specific_month and month_year is not None:
-        _, month_end, _ = _month_bounds(month_year)
-        end_date = month_end
-    else:
-        end_date = today
 
     base_stmt = select(
         TransactionModel.transaction_date,
@@ -471,18 +485,73 @@ def get_dashboard_cashflow(
         *scope_conditions,
     )
 
+    # 1. Vista diaria acumulada (30D o mes puntual): muestra "techo de ingresos vs gasto progresivo"
+    if period == "30D":
+        if is_specific_month and month_year is not None:
+            start_date, month_end, _ = _month_bounds(month_year)
+            end_date = min(month_end, today) if month_end >= today and start_date <= today else month_end
+        else:
+            start_date = today - timedelta(days=29)
+            end_date = today
+
+        rows = list(
+            db.execute(
+                base_stmt.where(
+                    TransactionModel.transaction_date >= start_date,
+                    TransactionModel.transaction_date <= end_date,
+                )
+            ).all()
+        )
+        keys: list[str] = []
+        cursor = start_date
+        while cursor <= end_date:
+            keys.append(_bucket_key(cursor, "day"))
+            cursor += timedelta(days=1)
+
+        daily_income = {k: Decimal("0.00") for k in keys}
+        daily_expense = {k: Decimal("0.00") for k in keys}
+        has_data = False
+        for tx_date, tx_type, amount in rows:
+            key = _bucket_key(tx_date, "day")
+            if key in daily_income:
+                if tx_type == TransactionType.INCOME:
+                    daily_income[key] += amount
+                else:
+                    daily_expense[key] += amount
+                has_data = True
+
+        cum_inc = Decimal("0.00")
+        cum_exp = Decimal("0.00")
+        inc_series: list[float] = []
+        exp_series: list[float] = []
+        for k in keys:
+            cum_inc += daily_income[k]
+            cum_exp += daily_expense[k]
+            inc_series.append(float(_q2(cum_inc)))
+            exp_series.append(float(_q2(cum_exp)))
+
+        return CashflowSeriesResponse(
+            mode="cumulative",
+            labels=[_bucket_label(k, "day") for k in keys],
+            income=inc_series,
+            expense=exp_series,
+            has_data=has_data,
+        )
+
+    # 2. Vista de barras mensuales agrupadas ('ALL', '3M', '6M', '1A')
     if period == "ALL":
-        if is_specific_month:
-            base_stmt = base_stmt.where(TransactionModel.transaction_date <= end_date)
+        if is_specific_month and month_year is not None:
+            _, month_end, _ = _month_bounds(month_year)
+            base_stmt = base_stmt.where(TransactionModel.transaction_date <= month_end)
         rows = list(db.execute(base_stmt).all())
         if not rows:
             return CashflowSeriesResponse(
-                labels=[], income=[], expense=[], has_data=False
+                mode="monthly_bars", labels=[], income=[], expense=[], has_data=False
             )
 
         min_d = min(r[0] for r in rows)
         max_d = max(r[0] for r in rows)
-        keys: list[str] = []
+        keys = []
         y, m = min_d.year, min_d.month
         while (y < max_d.year) or (y == max_d.year and m <= max_d.month):
             keys.append(f"{y:04d}-{m:02d}")
@@ -502,17 +571,23 @@ def get_dashboard_cashflow(
                     expense_map[key] += amount
 
         return CashflowSeriesResponse(
+            mode="monthly_bars",
             labels=[_bucket_label(k, "month") for k in keys],
             income=[float(_q2(income_map[k])) for k in keys],
             expense=[float(_q2(expense_map[k])) for k in keys],
             has_data=True,
         )
 
-    days, bucket = _PERIOD_CONFIG[period]
-    if bucket == "month" and not is_specific_month:
-        # Incluir el mes calendario completo actual para evitar recortes por zona horaria
-        _, end_date, _ = _month_bounds(today.strftime("%Y-%m"))
-    start_date = end_date - timedelta(days=days)
+    months_count = _MONTHS_BACK_BY_PERIOD[period]
+    if is_specific_month and month_year is not None:
+        end_year, end_month = map(int, month_year.split("-"))
+    else:
+        end_year, end_month = today.year, today.month
+
+    start_year, start_month = _shift_month(end_year, end_month, -(months_count - 1))
+    start_date = date(start_year, start_month, 1)
+    _, end_date, _ = _month_bounds(f"{end_year:04d}-{end_month:02d}")
+
     rows = list(
         db.execute(
             base_stmt.where(
@@ -523,18 +598,15 @@ def get_dashboard_cashflow(
     )
 
     keys = []
-    cursor = start_date
-    while cursor <= end_date:
-        k = _bucket_key(cursor, bucket)
-        if not keys or keys[-1] != k:
-            keys.append(k)
-        cursor += timedelta(days=1)
+    for i in range(months_count):
+        yy, mm = _shift_month(start_year, start_month, i)
+        keys.append(f"{yy:04d}-{mm:02d}")
 
     income_map = {k: Decimal("0.00") for k in keys}
     expense_map = {k: Decimal("0.00") for k in keys}
     has_data = False
     for tx_date, tx_type, amount in rows:
-        key = _bucket_key(tx_date, bucket)
+        key = _bucket_key(tx_date, "month")
         if key in income_map:
             if tx_type == TransactionType.INCOME:
                 income_map[key] += amount
@@ -543,7 +615,8 @@ def get_dashboard_cashflow(
             has_data = True
 
     return CashflowSeriesResponse(
-        labels=[_bucket_label(k, bucket) for k in keys],
+        mode="monthly_bars",
+        labels=[_bucket_label(k, "month") for k in keys],
         income=[float(_q2(income_map[k])) for k in keys],
         expense=[float(_q2(expense_map[k])) for k in keys],
         has_data=has_data,

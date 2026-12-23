@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
@@ -10,6 +11,50 @@ from src.adapters.outbound.persistence.models.transactions import TransactionMod
 GENERIC_EMAIL_DESCRIPTIONS = frozenset(
     {"transferencia bancaria", "consumo con tarjeta"}
 )
+
+GENERIC_PDF_GLOSSES = frozenset(
+    {
+        "transferencia internet",
+        "transferencia local",
+        "transferencia interbancaria enviada",
+        "transferencia interbancaria recibida",
+        "cobro interbancario recibido",
+        "transferencia bancaria",
+        "consumo con tarjeta",
+        "debito automatico",
+        "nota de debito",
+        "nota de credito",
+        "retiro",
+        "deposito",
+    }
+)
+
+
+def normalize_gloss(text: str) -> str:
+    cleaned = re.sub(r"\s+", " ", (text or "").strip().lower())
+    return (
+        cleaned.replace("á", "a")
+        .replace("é", "e")
+        .replace("í", "i")
+        .replace("ó", "o")
+        .replace("ú", "u")
+    )
+
+
+def is_generic_gloss(description: str) -> bool:
+    norm = normalize_gloss(description)
+    if not norm:
+        return True
+    if norm in GENERIC_PDF_GLOSSES or norm in GENERIC_EMAIL_DESCRIPTIONS:
+        return True
+    return any(
+        norm.startswith(prefix)
+        for prefix in (
+            "transferencia internet",
+            "transferencia interbancaria",
+            "transferencia local",
+        )
+    )
 
 
 def find_fuzzy_duplicate_transaction(
@@ -49,10 +94,18 @@ def find_fuzzy_duplicate_transaction(
     if not candidates:
         return None
 
+    ref_clean = reference_number.strip() if reference_number else None
     excluded = exclude_ids or set()
     filtered: list[TransactionModel] = []
     for tx in candidates:
         if tx.id in excluded:
+            continue
+        # Si ambos tienen referencia distinta y no vacía, son movimientos diferentes (ej. 2 compras iguales mismo día).
+        if (
+            ref_clean
+            and tx.reference_number
+            and tx.reference_number.strip() != ref_clean
+        ):
             continue
         # Si ambos tienen cuenta/tarjeta asignada, deben coincidir para evitar falsos positivos.
         if account_id and tx.account_id and tx.account_id != account_id:
@@ -63,12 +116,19 @@ def find_fuzzy_duplicate_transaction(
             continue
         if card_id and tx.account_id and not tx.card_id:
             continue
+        # Si el candidato no tiene cuenta ni tarjeta asignada, exigir fecha más estricta (±1 día)
+        # salvo que coincida exactamente el número de referencia.
+        is_unassigned = tx.account_id is None and tx.card_id is None
+        if (
+            is_unassigned
+            and not (ref_clean and tx.reference_number == ref_clean)
+            and abs((tx.transaction_date - transaction_date).days) > 1
+        ):
+            continue
         filtered.append(tx)
 
     if not filtered:
         return None
-
-    ref_clean = reference_number.strip() if reference_number else None
 
     def score(tx: TransactionModel) -> tuple[int, int, int]:
         ref_rank = 0 if (ref_clean and tx.reference_number == ref_clean) else 1
@@ -95,20 +155,41 @@ def enrich_transaction_from_pdf(
     pdf_reference: str | None,
     account_id: uuid.UUID | None,
     card_id: uuid.UUID | None,
-) -> None:
-    """Enriquece un movimiento creado por Gmail cuando llega el estado de cuenta PDF oficial."""
+) -> bool:
+    """
+    Enriquece un movimiento creado por Gmail cuando llega el estado de cuenta PDF oficial.
+    Devuelve True si el movimiento estaba sin cuenta asignada y se acaba de vincular a `account_id`.
+    """
+    was_unassigned_account = False
     if existing.import_id is None:
         existing.import_id = import_id
     if pdf_reference and not existing.reference_number:
         existing.reference_number = pdf_reference
     if account_id and existing.account_id is None and existing.card_id is None:
         existing.account_id = account_id
+        was_unassigned_account = True
     if card_id and existing.card_id is None and existing.account_id is None:
         existing.card_id = card_id
 
     cleaned_pdf = pdf_description.strip()
-    if cleaned_pdf and (
-        existing.description.strip().lower() in GENERIC_EMAIL_DESCRIPTIONS
-        or len(cleaned_pdf) > len(existing.description.strip())
-    ):
-        existing.description = cleaned_pdf[:255]
+    existing_clean = existing.description.strip()
+    if cleaned_pdf:
+        existing_is_generic = is_generic_gloss(existing_clean)
+        pdf_is_generic = is_generic_gloss(cleaned_pdf)
+
+        # Nunca sobrescribir una descripción específica del correo (ej. "Huevos")
+        # con una glosa genérica del PDF (ej. "TRANSFERENCIA INTERNET").
+        if (existing_is_generic and not pdf_is_generic) or (
+            not existing_is_generic
+            and not pdf_is_generic
+            and len(cleaned_pdf) > len(existing_clean)
+        ):
+            existing.description = cleaned_pdf[:255]
+        elif pdf_is_generic and not existing_is_generic:
+            note_tag = f"PDF: {cleaned_pdf[:120]}"
+            if not existing.notes:
+                existing.notes = note_tag
+            elif note_tag not in existing.notes:
+                existing.notes = f"{existing.notes} | {note_tag}"[:500]
+
+    return was_unassigned_account

@@ -61,6 +61,21 @@ SPANISH_MONTHS: dict[str, int] = {
 }
 
 
+CARD_PAYMENT_EMAIL_RE = re.compile(
+    r"\b\d+-(?:visa|mastercard|diners|titanium|discover)\s+bp\b"
+    r"|pago\s+(?:de\s+)?tarjeta\s+de\s+cr[eé]dito",
+    re.IGNORECASE,
+)
+FLEXIBLE_FROM_RE = re.compile(
+    r"retiro\s+(?:de\s+dinero\s+)?de\s+(?:tu\s+)?(?:flexiahorro|ahorro\s+programado|ahorro\s+flexible)",
+    re.IGNORECASE,
+)
+FLEXIBLE_TO_RE = re.compile(
+    r"(?:aporte|dep[oó]sito|transferencia)\s+(?:a|hacia)\s+(?:tu\s+)?(?:flexiahorro|ahorro\s+programado|ahorro\s+flexible)",
+    re.IGNORECASE,
+)
+
+
 @dataclass(frozen=True)
 class ParsedEmailTransaction:
     amount: Decimal
@@ -71,6 +86,8 @@ class ParsedEmailTransaction:
     destination_last4: str | None = None
     reference_number: str | None = None
     is_card: bool = False
+    is_card_payment: bool = False
+    flexible_transfer: Literal["from_flexible", "to_flexible"] | None = None
 
 
 @dataclass(frozen=True)
@@ -217,20 +234,25 @@ def _detect_transaction_type(subject: str, body: str) -> Literal["income", "expe
 def _extract_origin_last4(
     body: str, tx_type: Literal["income", "expense"]
 ) -> tuple[str | None, bool]:
-    # 1. Sección "Cuenta de origen" (Pichincha) -> Número de cuenta: ******4432
+    # 1. Etiqueta directa en la misma línea:
+    #    - Pichincha nuevo formato: "Cuenta de origen: ******4432"
+    #    - Produbanco: "Cuenta Débito: XXXXXXXXXXXXX00374"
+    origin_inline = _extract_field(
+        body, (r"cuenta\s+de\s+origen", r"cuenta\s+d[eé]bito", r"cuenta\s+origen")
+    )
+    if origin_inline:
+        m_digits = re.search(r"(\d{3,4})\b", origin_inline)
+        if m_digits:
+            return m_digits.group(1), False
+
+    # 2. Bloque Pichincha antiguo: "Cuenta de origen\nNúmero de cuenta: ******4432"
+    #    (estrictamente en la línea siguiente para jamás saltar hacia "Cuenta destino")
     origin_block = re.search(
-        r"(?is)cuenta\s+de\s+origen.*?(?:n[uú]mero\s+de\s+cuenta|cuenta)\s*:?\s*[*xX\s]*(\d{3,4})\b",
+        r"(?im)cuenta\s+de\s+origen\s*\n\s*(?:n[uú]mero\s+de\s+cuenta|cuenta)\s*:?\s*[*xX\s]*(\d{3,4})\b",
         body,
     )
     if origin_block:
         return origin_block.group(1), False
-
-    # 2. Produbanco "Cuenta Débito: XXXXXXXXXXXXX00374"
-    debit_acc = _extract_field(body, (r"cuenta\s+d[eé]bito", r"cuenta\s+origen"))
-    if debit_acc:
-        m_digits = re.search(r"(\d{3,4})\b", debit_acc)
-        if m_digits:
-            return m_digits.group(1), False
 
     # 3. Ingreso acreditado en cuenta propia: "acreditado en tu cuenta XXXXXX00374" o "Cuenta Destino: XXXXXX00374"
     if tx_type == TransactionType.INCOME:
@@ -376,6 +398,7 @@ def parse_email_with_regex(
     ref_raw = _extract_field(
         body,
         (
+            r"n(?:ro\.?|°|umero)?\s+(?:de\s+)?comprobante",
             r"documento",
             r"comprobante",
             r"n[uú]mero\s+de\s+documento",
@@ -389,11 +412,21 @@ def parse_email_with_regex(
     tx_type = _detect_transaction_type(subject, body)
     last4, is_card = _extract_origin_last4(body, tx_type)
     destination_last4 = _extract_destination_last4(body, tx_type)
+    combined_text = f"{subject}\n{body}"
     if not is_card and re.search(
         r"(?i)notificaci[oó]n\s+de\s+consumos|tarjeta\s+de\s+cr[eé]dito|has\s+realizado\s+un\s+consumo",
-        f"{subject}\n{body}",
+        combined_text,
     ):
         is_card = True
+
+    is_card_payment = bool(
+        not is_card and CARD_PAYMENT_EMAIL_RE.search(combined_text)
+    )
+    flexible_transfer: Literal["from_flexible", "to_flexible"] | None = None
+    if FLEXIBLE_FROM_RE.search(combined_text):
+        flexible_transfer = "from_flexible"
+    elif FLEXIBLE_TO_RE.search(combined_text):
+        flexible_transfer = "to_flexible"
 
     return ParsedEmailTransaction(
         amount=amount,
@@ -404,6 +437,8 @@ def parse_email_with_regex(
         destination_last4=destination_last4,
         reference_number=reference_number,
         is_card=is_card,
+        is_card_payment=is_card_payment,
+        flexible_transfer=flexible_transfer,
     )
 
 
@@ -412,6 +447,7 @@ def parse_email_transaction(
     body: str,
     fallback_date: date,
     ai_provider: AIProviderPort | None = None,
+    account_hints: list[str] | None = None,
 ) -> EmailParseOutcome:
     if is_non_transactional_email(subject, body):
         return EmailParseOutcome(
@@ -434,6 +470,9 @@ def parse_email_transaction(
         )
 
     sanitized = sanitize_email_text(body)
+    if account_hints:
+        hints_line = "Cuentas del usuario (referencia): " + ", ".join(account_hints[:12])
+        sanitized = f"{hints_line}\n\n{sanitized}"[:1500]
     ai_data = ai_provider.extract_email_transaction(
         subject=subject,
         sanitized_body=sanitized,

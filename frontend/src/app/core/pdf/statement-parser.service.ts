@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { PdfTextExtractorService } from './pdf-text-extractor.service';
 import { PiiAnonymizerService } from './pii-anonymizer.service';
 import { PichinchaAccountParser } from './parsers/pichincha-account.parser';
+import { PichinchaVisaCardParser } from './parsers/pichincha-visa-card.parser';
 import { TitaniumVisaParser } from './parsers/titanium-visa.parser';
 import type { ParsedStatement, StatementParser } from './statement-parser.models';
 
@@ -11,6 +12,7 @@ export class StatementParserService {
   private readonly anonymizer = inject(PiiAnonymizerService);
 
   private readonly parsers: StatementParser[] = [
+    new PichinchaVisaCardParser(),
     new PichinchaAccountParser(),
     new TitaniumVisaParser(),
   ];

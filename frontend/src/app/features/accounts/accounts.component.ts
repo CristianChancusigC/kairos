@@ -6,15 +6,16 @@ import { FinanceStore } from '../../core/state/finance.store';
 import { BalanceVisibilityService } from '../../core/ui/balance-visibility.service';
 import { ConfirmService } from '../../core/ui/confirm.service';
 import { ToastService } from '../../core/ui/toast.service';
-import { errorDetail, formatIsoDate, formatMoney } from '../../core/utils/format';
+import { errorDetail, formatIsoDate, formatMoney, localTodayIso } from '../../core/utils/format';
 import { ActionMenuComponent, ActionMenuItem } from '../../shared/components/action-menu/action-menu.component';
 import { EmptyStateComponent } from '../../shared/components/empty-state/empty-state.component';
 import { ModalComponent } from '../../shared/components/modal/modal.component';
 import { SkeletonComponent } from '../../shared/components/skeleton/skeleton.component';
 import { NumericOnlyDirective } from '../../shared/directives/numeric-only.directive';
 
-type Dialog = 'bank' | 'account' | 'card' | 'delete-account' | null;
+type Dialog = 'bank' | 'account' | 'card' | 'delete-account' | 'reconcile-account' | null;
 type DeleteMode = 'transfer' | 'purge';
+type ReconcileReason = 'interest' | 'transfer' | 'adjustment';
 
 @Component({
   selector: 'app-accounts',
@@ -34,6 +35,11 @@ export class AccountsComponent {
   readonly editingId = signal<string | null>(null);
   readonly saving = signal(false);
   readonly editDeleteMenu: ActionMenuItem[] = [
+    { id: 'edit', label: 'Editar', icon: 'edit' },
+    { id: 'delete', label: 'Eliminar', icon: 'trash', danger: true },
+  ];
+  readonly accountMenu: ActionMenuItem[] = [
+    { id: 'reconcile', label: 'Conciliar saldo', icon: 'check' },
     { id: 'edit', label: 'Editar', icon: 'edit' },
     { id: 'delete', label: 'Eliminar', icon: 'trash', danger: true },
   ];
@@ -73,8 +79,29 @@ export class AccountsComponent {
   deleteMode: DeleteMode = 'transfer';
   replacementId = '';
 
+  readonly reconcileTarget = signal<FinancialAccount | null>(null);
+  reconcileActualBalance = 0;
+  reconcileReason: ReconcileReason = 'interest';
+  reconcileCounterpartId = '';
+  reconcileDate = localTodayIso();
+  reconcileNotes = '';
+
   readonly replacementOptions = computed(() => this.store.accounts().filter((a) => a.id !== this.deleteTarget()?.id));
+  readonly reconcileCounterparts = computed(() => this.store.accounts().filter((a) => a.id !== this.reconcileTarget()?.id));
   readonly linkedCards = computed(() => this.store.cards().filter((c) => c.linked_account_id === this.deleteTarget()?.id));
+
+  reconcileDelta(): number {
+    const acc = this.reconcileTarget();
+    if (!acc) return 0;
+    return Math.round((Number(this.reconcileActualBalance || 0) - Number(acc.current_balance)) * 100) / 100;
+  }
+
+  onReconcileActualChange(value: number): void {
+    this.reconcileActualBalance = value;
+    if (this.reconcileDelta() <= 0 && this.reconcileReason === 'interest') {
+      this.reconcileReason = 'adjustment';
+    }
+  }
 
   constructor() {
     this.store.ensureLoaded();
@@ -97,6 +124,7 @@ export class AccountsComponent {
     this.dialog.set(null);
     this.editingId.set(null);
     this.deleteTarget.set(null);
+    this.reconcileTarget.set(null);
   }
 
   onBankAction(action: string, bank: Bank): void {
@@ -105,8 +133,45 @@ export class AccountsComponent {
   }
 
   onAccountAction(action: string, acc: FinancialAccount): void {
-    if (action === 'edit') this.editAccount(acc);
+    if (action === 'reconcile') this.openReconcile(acc);
+    else if (action === 'edit') this.editAccount(acc);
     else if (action === 'delete') this.askDeleteAccount(acc);
+  }
+
+  openReconcile(acc: FinancialAccount): void {
+    this.reconcileTarget.set(acc);
+    this.reconcileActualBalance = Number(acc.current_balance);
+    this.reconcileReason = 'interest';
+    this.reconcileCounterpartId = '';
+    this.reconcileDate = localTodayIso();
+    this.reconcileNotes = '';
+    this.dialog.set('reconcile-account');
+  }
+
+  confirmReconcile(): void {
+    const acc = this.reconcileTarget();
+    if (!acc) return;
+    const delta = this.reconcileDelta();
+    if (this.reconcileReason === 'interest' && delta <= 0) {
+      this.toast.error('Para registrar intereses ganados, el saldo real debe ser mayor al saldo en Kairos.');
+      return;
+    }
+    if (this.reconcileReason === 'transfer' && !this.reconcileCounterpartId) {
+      this.toast.error('Selecciona la otra cuenta involucrada en el traspaso.');
+      return;
+    }
+    this.run(
+      this.api.reconcileAccountBalance(acc.id, {
+        actual_balance: Number(this.reconcileActualBalance),
+        reason: this.reconcileReason,
+        counterpart_account_id:
+          this.reconcileReason === 'transfer' ? this.reconcileCounterpartId : null,
+        reconcile_date: this.reconcileDate || null,
+        notes: this.reconcileNotes.trim() || null,
+      }),
+      'Saldo conciliado correctamente',
+      'Error al conciliar el saldo',
+    );
   }
 
   onCardAction(action: string, card: PaymentCard): void {

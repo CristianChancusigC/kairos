@@ -5,7 +5,11 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import type { BalanceImpactMode, FinancialAccount, PaymentCard } from '../../core/models/financial.models';
 import { PiiAnonymizerService } from '../../core/pdf/pii-anonymizer.service';
-import type { ParsedStatement } from '../../core/pdf/statement-parser.models';
+import {
+  isGenericStatementGloss,
+  type ParsedStatement,
+  type ParsedTransaction,
+} from '../../core/pdf/statement-parser.models';
 import { StatementParserService } from '../../core/pdf/statement-parser.service';
 import { FinancialApiService } from '../../core/services/financial-api.service';
 import { FinanceStore } from '../../core/state/finance.store';
@@ -31,7 +35,16 @@ export interface BatchImportItem {
   expanded: boolean;
   status: BatchItemStatus;
   errorMessage?: string;
-  result?: { imported: number; skipped: number; balanceUpdated?: number; historical?: number };
+  result?: {
+    imported: number;
+    skipped: number;
+    balanceUpdated?: number;
+    historical?: number;
+    needsReview?: number;
+    pdfClosingBalance?: number | null;
+    accountBalanceAfter?: number | null;
+    balanceDiscrepancy?: number | null;
+  };
 }
 
 @Component({
@@ -384,11 +397,12 @@ export class PdfImportComponent {
     if (lines.length === 0) return base;
 
     const res = await firstValueFrom(this.api.parseStatementWithAi(fileName, lines));
-    const txs = (res.transactions ?? [])
+    const txs: ParsedTransaction[] = (res.transactions ?? [])
       .map((tx) => {
         const sanitized = this.anonymizer.sanitizeDescription(tx.description);
         const description = (sanitized || tx.description || 'Movimiento').trim().slice(0, 255);
         const amount = Math.round(Number(tx.amount) * 100) / 100;
+        const generic = tx.transaction_type !== 'card_payment' && isGenericStatementGloss(description);
         return {
           transaction_date: tx.transaction_date,
           description,
@@ -398,16 +412,56 @@ export class PdfImportComponent {
           installment_current: tx.installment_current ?? null,
           installment_total: tx.installment_total ?? null,
           selected: true,
+          isGenericGloss: generic,
+          needs_review: generic,
         };
       })
       .filter((tx) => Number.isFinite(tx.amount) && tx.amount > 0);
+
+    const openBal =
+      res.opening_balance !== null && res.opening_balance !== undefined
+        ? Number(res.opening_balance)
+        : base.openingBalance ?? null;
+    const closeBal =
+      res.closing_balance !== null && res.closing_balance !== undefined
+        ? Number(res.closing_balance)
+        : base.closingBalance ?? null;
 
     return {
       ...base,
       parserName: txs.length > 0 ? 'IA (anonimizado)' : base.parserName,
       statementPeriod: res.statement_period || base.statementPeriod,
+      openingBalance: Number.isFinite(openBal as number) ? openBal : null,
+      closingBalance: Number.isFinite(closeBal as number) ? closeBal : null,
       transactions: txs,
     };
+  }
+
+  onTxTypeChange(tx: ParsedTransaction): void {
+    if (tx.transaction_type === 'transfer_out' || tx.transaction_type === 'transfer_in') {
+      tx.needs_review = false;
+    } else {
+      tx.counterpart_account_id = null;
+      tx.needs_review = tx.transaction_type !== 'card_payment' && Boolean(tx.isGenericGloss);
+    }
+    this.touchItems();
+  }
+
+  counterpartAccountsFor(item: BatchImportItem): FinancialAccount[] {
+    const effectiveTarget = item.target || this.globalTarget();
+    const [kind, id] = effectiveTarget ? effectiveTarget.split(':') : ['', ''];
+    const excludeId = kind === 'account' ? id : '';
+    return this.store.accounts().filter((a) => a.id !== excludeId);
+  }
+
+  hasBalanceDiscrepancy(item: BatchImportItem): boolean {
+    const d = item.result?.balanceDiscrepancy;
+    return d !== null && d !== undefined && Math.abs(d) > 0.02;
+  }
+
+  isBalanceMatched(item: BatchImportItem): boolean {
+    const d = item.result?.balanceDiscrepancy;
+    return d !== null && d !== undefined && Math.abs(d) <= 0.02;
   }
 
   isImportable(item: BatchImportItem): boolean {
@@ -521,14 +575,35 @@ export class PdfImportComponent {
               card_id: kind === 'card' ? id : null,
               file_hash: parsed.fileHash,
               statement_period: parsed.statementPeriod,
+              period_start: parsed.periodStart ?? null,
+              period_end: parsed.periodEnd ?? null,
+              opening_balance: parsed.openingBalance ?? null,
+              closing_balance: parsed.closingBalance ?? null,
+              minimum_payment: parsed.minimumPayment ?? null,
+              payment_due_date: parsed.paymentDueDate ?? null,
               balance_impact_mode: this.balanceImpactMode(),
-              transactions: selectedTxs.map(({ selected: _s, ...rest }) => rest),
+              transactions: selectedTxs.map(
+                ({ selected: _s, isGenericGloss: _g, ...rest }) => rest,
+              ),
             }),
           );
 
           importedFiles++;
           totalSavedTx += res.records_imported;
           totalSkippedTx += res.records_skipped;
+
+          const pdfClose =
+            res.pdf_closing_balance !== null && res.pdf_closing_balance !== undefined
+              ? Number(res.pdf_closing_balance)
+              : null;
+          const accAfter =
+            res.account_balance_after !== null && res.account_balance_after !== undefined
+              ? Number(res.account_balance_after)
+              : null;
+          const disc =
+            res.balance_discrepancy !== null && res.balance_discrepancy !== undefined
+              ? Number(res.balance_discrepancy)
+              : null;
 
           this.patchItem(current.id, {
             status: 'imported',
@@ -539,6 +614,10 @@ export class PdfImportComponent {
               skipped: res.records_skipped,
               balanceUpdated: res.balance_updated_count ?? 0,
               historical: res.historical_count ?? 0,
+              needsReview: res.needs_review_count ?? 0,
+              pdfClosingBalance: pdfClose,
+              accountBalanceAfter: accAfter,
+              balanceDiscrepancy: disc,
             },
           });
         } catch (err) {

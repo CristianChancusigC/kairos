@@ -125,9 +125,26 @@ export class DashboardComponent {
   });
 
   readonly net = computed(() => Number(this.summary()?.net_cash_flow ?? 0));
+  readonly netFlowHint = computed(() => {
+    const s = this.summary();
+    const rate = s?.savings_rate_pct !== null && s?.savings_rate_pct !== undefined
+      ? Number(s.savings_rate_pct)
+      : null;
+    if (rate !== null && Number.isFinite(rate)) {
+      const label =
+        rate >= 0
+          ? `${rate.toFixed(1)}% ahorrado`
+          : Math.abs(rate) > 100
+            ? 'Déficit en periodo'
+            : `${Math.abs(rate).toFixed(1)}% déficit`;
+      return `${label} · ${this.periodBadge()}`;
+    }
+    return this.periodBadge();
+  });
   readonly period = signal<Period>('6M');
   readonly cashflowLoading = signal(false);
   readonly cashflow = signal<CashflowSeries>({
+    mode: 'monthly_bars',
     labels: [],
     income: [],
     expense: [],
@@ -137,6 +154,7 @@ export class DashboardComponent {
   readonly evolution = computed(() => {
     const cf = this.cashflow();
     return {
+      mode: cf.mode ?? (this.period() === '30D' ? 'cumulative' : 'monthly_bars'),
       labels: cf.labels,
       income: cf.income,
       expense: cf.expense,
@@ -146,8 +164,15 @@ export class DashboardComponent {
   readonly evolutionSeries = computed<LineSeries[]>(() => {
     const e = this.evolution();
     return [
-      { label: 'Ingresos', data: e.income, color: 'income', fill: true },
-      { label: 'Gastos', data: e.expense, color: 'expense', fill: true },
+      { label: 'Ingresos acumulados', data: e.income, color: 'income', fill: true },
+      { label: 'Gastos acumulados', data: e.expense, color: 'expense', fill: true },
+    ];
+  });
+  readonly evolutionBarSeries = computed<BarSeries[]>(() => {
+    const e = this.evolution();
+    return [
+      { label: 'Ingresos', data: e.income, color: 'income' },
+      { label: 'Gastos', data: e.expense, color: 'expense' },
     ];
   });
 
@@ -155,7 +180,11 @@ export class DashboardComponent {
     const scope = this.scopeBadge();
     const m = this.selectedMonth();
     const cutoff = m && m < this.currentMonth ? ` · Hasta ${formatMonthLabel(m)}` : '';
-    return `Rango propio (30D – Todo) · ${scope}${cutoff}`;
+    const modeHint =
+      this.evolution().mode === 'cumulative'
+        ? 'Acumulado diario (techo de ingresos vs. gasto progresivo)'
+        : 'Barras mensuales reales (sin traspasos ni pagos de tarjeta)';
+    return `${modeHint} · ${scope}${cutoff}`;
   });
 
   readonly categoryLabels = computed(() => this.summary()?.expenses_by_category.map((c) => c.category_name) ?? []);

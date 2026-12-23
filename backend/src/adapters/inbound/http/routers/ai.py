@@ -154,7 +154,7 @@ class StatementAIParsedTx(BaseModel):
     transaction_date: str
     description: str
     amount: Decimal
-    transaction_type: Literal["income", "expense"]
+    transaction_type: Literal["income", "expense", "card_payment"]
     reference_number: str | None = None
     installment_current: int | None = None
     installment_total: int | None = None
@@ -162,6 +162,8 @@ class StatementAIParsedTx(BaseModel):
 
 class StatementAIParseResponse(BaseModel):
     statement_period: str
+    opening_balance: Decimal | None = None
+    closing_balance: Decimal | None = None
     transactions: list[StatementAIParsedTx]
 
 
@@ -207,8 +209,10 @@ def parse_statement_with_ai(
             continue
 
         raw_type = str(item.get("transaction_type") or "expense").lower()
-        tx_type: Literal["income", "expense"] = (
-            "income" if raw_type == "income" else "expense"
+        tx_type: Literal["income", "expense", "card_payment"] = (
+            "income"
+            if raw_type == "income"
+            else ("card_payment" if raw_type == "card_payment" else "expense")
         )
         raw_ref = item.get("reference_number")
         ref_num = str(raw_ref).strip()[:64] if raw_ref else None
@@ -233,8 +237,18 @@ def parse_statement_with_ai(
     if valid_txs and not MONTH_RE.match(raw_period):
         statement_period = valid_txs[0].transaction_date[:7]
 
+    def _opt_dec(val: Any) -> Decimal | None:
+        if val is None or val == "":
+            return None
+        try:
+            return _q2(Decimal(str(val)))
+        except (InvalidOperation, ValueError, TypeError):
+            return None
+
     return StatementAIParseResponse(
         statement_period=statement_period,
+        opening_balance=_opt_dec(raw.get("opening_balance")),
+        closing_balance=_opt_dec(raw.get("closing_balance")),
         transactions=valid_txs,
     )
 
@@ -503,6 +517,9 @@ def simulate_purchase(
         "months_analyzed": baseline["months_analyzed"],
         "reference_monthly_income": str(ref_income),
         "reference_monthly_expenses": str(ref_expenses),
+        "savings_rate_pct": (
+            str(_q2((net_flow / ref_income) * Decimal(100))) if ref_income > 0 else None
+        ),
         "current_net_cash_flow": str(net_flow),
         "projected_net_cash_flow": str(projected_net),
         "suggested_monthly_saving_until_purchase": (
@@ -670,12 +687,31 @@ def _tool_get_financial_summary(
     else:
         avg_income = avg_expenses = avg_net = Decimal("0.00")
 
+    period_net = _q2(income - expenses)
+    period_savings_rate = (
+        str(_q2((period_net / income) * Decimal(100))) if income > 0 else None
+    )
+
+    transfer_stmt = select(func.coalesce(func.sum(TransactionModel.amount), 0)).where(
+        TransactionModel.user_id == user_id,
+        TransactionModel.transaction_type == TransactionType.TRANSFER_OUT,
+    )
+    if not is_all:
+        start_date, end_date = _month_bounds(period)
+        transfer_stmt = transfer_stmt.where(
+            TransactionModel.transaction_date >= start_date,
+            TransactionModel.transaction_date <= end_date,
+        )
+    internal_transfers_volume = _q2(Decimal(db.scalar(transfer_stmt) or 0))
+
     return {
         "period": period,
         "total_accounts_balance": str(total_balance),
         "period_income": str(_q2(income)),
         "period_expenses": str(_q2(expenses)),
-        "period_net_flow": str(_q2(income - expenses)),
+        "period_net_flow": str(period_net),
+        "period_savings_rate_pct": period_savings_rate,
+        "internal_transfers_not_counted_as_expense": str(internal_transfers_volume),
         "top_expense_categories": top_categories,
         "monthly_averages": {
             "months_count": len(avg_sample),

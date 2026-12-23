@@ -40,7 +40,7 @@ class TransactionCreate(BaseModel):
     description: str = Field(..., min_length=1, max_length=255)
     amount: Decimal = Field(..., gt=Decimal("0.00"))
     currency: str = Field(default="USD", min_length=3, max_length=3)
-    transaction_type: Literal["income", "expense"]
+    transaction_type: Literal["income", "expense", "card_payment"]
     affects_balance: bool = True
     notes: str | None = None
 
@@ -67,6 +67,7 @@ class TransactionResponse(BaseModel):
     transaction_type: str
     source: str
     affects_balance: bool = True
+    needs_review: bool = False
     fingerprint_hash: str
     notes: str | None
     created_at: datetime
@@ -82,6 +83,14 @@ class TransactionBulkDelete(BaseModel):
 
 class TransactionBulkDeleteResponse(BaseModel):
     deleted: int
+
+
+class TransactionReclassifyRequest(BaseModel):
+    target_type: Literal["expense", "income", "card_payment", "transfer"]
+    counterpart_account_id: uuid.UUID | None = None
+    description: str | None = Field(default=None, max_length=255)
+    notes: str | None = Field(default=None, max_length=500)
+    update_counterpart_balance: bool = True
 
 # --- Internal Transfers ---
 class TransferCreate(BaseModel):

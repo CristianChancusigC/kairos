@@ -18,7 +18,7 @@
     >
       <svg class="h-8 w-8 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v4h16v-4" /></svg>
       <span class="text-sm font-semibold">Selecciona o arrastra uno o varios PDFs</span>
-      <span class="text-xs text-muted">Plantillas locales: Pichincha y Titanium Visa · Análisis con IA para otros bancos</span>
+      <span class="text-xs text-muted">Plantillas locales: Pichincha (Cuenta y Visa) y Titanium Visa · Análisis con IA para otros bancos</span>
     </label>
     <input
       id="pdf-file"
@@ -230,8 +230,31 @@
                     <span class="money text-xs text-muted">
                       · {{ selectedTxCount(item) }}/{{ p.transactions.length }} movs.
                     </span>
+                    @if (p.arithmeticCheck; as chk) {
+                      <span
+                        class="money rounded-full px-2 py-0.5 text-[11px] font-medium"
+                        [class]="chk.ok ? 'bg-gain/10 text-gain' : 'bg-caution/15 text-caution'"
+                      >
+                        {{ chk.ok ? '✓' : '!' }} {{ chk.message }}
+                      </span>
+                    }
                   }
                 </div>
+
+                @if (isBalanceMatched(item)) {
+                  <p class="money mt-1 text-xs font-medium text-gain">
+                    ✓ Saldo cuadrado con el PDF (${{ item.result?.pdfClosingBalance | number: '1.2-2' }})
+                  </p>
+                } @else if (hasBalanceDiscrepancy(item)) {
+                  <p class="money mt-1 text-xs text-caution">
+                    Saldo final PDF: ${{ item.result?.pdfClosingBalance | number: '1.2-2' }} · Tu cuenta en Kairos: ${{ item.result?.accountBalanceAfter | number: '1.2-2' }} (diferencia: {{ (item.result?.balanceDiscrepancy ?? 0) > 0 ? '+' : '' }}${{ item.result?.balanceDiscrepancy | number: '1.2-2' }})
+                  </p>
+                }
+                @if ((item.result?.needsReview ?? 0) > 0) {
+                  <p class="mt-0.5 text-[11px] text-muted">
+                    {{ item.result?.needsReview }} movimiento(s) con glosa genérica (ej. <em>TRANSFERENCIA INTERNET</em>) quedaron marcados para revisar en Movimientos.
+                  </p>
+                }
 
                 @if (item.errorMessage) {
                   <p
@@ -388,14 +411,39 @@
                             <td class="money whitespace-nowrap px-3 py-2">{{ tx.transaction_date }}</td>
                             <td class="min-w-[220px] px-3 py-2">
                               <input class="field !py-1" [(ngModel)]="tx.description" [disabled]="busy() || !isImportable(item)" />
+                              @if (tx.isGenericGloss && (tx.transaction_type === 'expense' || tx.transaction_type === 'income')) {
+                                <span class="mt-1 inline-block rounded-full bg-caution/15 px-2 py-0.5 text-[10px] font-semibold text-caution">
+                                  Glosa genérica — ¿es traspaso a tu cuenta flexible?
+                                </span>
+                              }
                             </td>
-                            <td class="px-3 py-2">
-                              <span
-                                class="rounded-full px-2 py-0.5 text-[11px] font-semibold"
-                                [class]="tx.transaction_type === 'income' ? 'bg-gain/15 text-gain' : 'bg-loss/15 text-loss'"
+                            <td class="min-w-[180px] px-3 py-2">
+                              <select
+                                class="field !py-1 text-xs"
+                                [(ngModel)]="tx.transaction_type"
+                                (ngModelChange)="onTxTypeChange(tx)"
+                                [disabled]="busy() || !isImportable(item)"
+                                [attr.aria-label]="'Tipo de ' + tx.description"
                               >
-                                {{ tx.transaction_type === 'income' ? 'Ingreso' : 'Gasto' }}
-                              </span>
+                                <option value="expense">Gasto</option>
+                                <option value="income">Ingreso</option>
+                                <option value="transfer_out">Traspaso (salida)</option>
+                                <option value="transfer_in">Traspaso (entrada)</option>
+                                <option value="card_payment">Pago de tarjeta</option>
+                              </select>
+                              @if (tx.transaction_type === 'transfer_out' || tx.transaction_type === 'transfer_in') {
+                                <select
+                                  class="field mt-1.5 !py-1 text-xs"
+                                  [(ngModel)]="tx.counterpart_account_id"
+                                  [disabled]="busy() || !isImportable(item)"
+                                  aria-label="Cuenta contraparte del traspaso"
+                                >
+                                  <option [ngValue]="null">Sin contraparte (solo esta cuenta)</option>
+                                  @for (cAcc of counterpartAccountsFor(item); track cAcc.id) {
+                                    <option [value]="cAcc.id">{{ accountLabel(cAcc) }}</option>
+                                  }
+                                </select>
+                              }
                             </td>
                             <td class="money whitespace-nowrap px-3 py-2 text-right font-bold">${{ tx.amount | number: '1.2-2' }}</td>
                           </tr>
